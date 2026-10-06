@@ -190,6 +190,11 @@ class OrderController extends Controller
             'payments.*.card_brand' => ['nullable', Rule::enum(CardBrand::class)],
             'payments.*.settled_via' => ['nullable', Rule::enum(PaymentMethod::class)],
             'payments.*.charged_to' => ['nullable', 'string', 'max:255'],
+            // Room Charge: the room (must be active — PaymentFinalizer checks)
+            // and, optionally, who signed for it.
+            'payments.*.room_id' => ['nullable', 'integer'],
+            'payments.*.guest_name' => ['nullable', 'string', 'max:100'],
+            'payments.*.guest_ref' => ['nullable', 'string', 'max:50'],
             'payments.*.reference' => ['nullable', 'string', 'max:255'],
             'payments.*.approval_code' => ['nullable', 'string', 'max:255'],
             'payments.*.notes' => ['nullable', 'string', 'max:255'],
@@ -247,6 +252,8 @@ class OrderController extends Controller
                 'label' => $method->label(),
                 'requiresReference' => $method->requiresReference(),
             ])->values(),
+            // Room Charge's room picker, the same one the restaurant uses.
+            'rooms' => \App\Support\RoomChargePicker::config(),
             'settlementMethods' => collect(PaymentMethod::settlementOptions())->map(fn ($method) => [
                 'value' => $method->value,
                 'label' => $method->label(),

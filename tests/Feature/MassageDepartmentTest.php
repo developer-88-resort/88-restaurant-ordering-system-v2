@@ -131,13 +131,13 @@ class MassageDepartmentTest extends TestCase
 
         $this->payFor($order, [
             ['method' => 'card', 'amount' => '1000', 'card_brand' => 'Visa', 'reference' => 'REF-77', 'approval_code' => 'AP-1'],
-            ['method' => 'room_charge', 'amount' => '1600', 'settled_via' => 'cash', 'charged_to' => 'Room 204'],
+            ['method' => 'room_charge', 'amount' => '1600', 'room_id' => \App\Models\Room::where('room_no', '204')->value('id')],
         ])->assertSessionHasNoErrors();
 
         $order->refresh();
         $this->assertSame(MassageOrderStatus::Paid, $order->status);
         $this->assertSame(['card', 'room_charge'], $order->payments->map(fn ($p) => $p->payment_method->value)->all());
-        $this->assertSame('Room 204', $order->payments[1]->charged_to);
+        $this->assertSame('RM 204 BD', $order->payments[1]->charged_to);
     }
 
     public function test_short_payment_is_refused_and_a_paid_order_cannot_be_paid_twice(): void

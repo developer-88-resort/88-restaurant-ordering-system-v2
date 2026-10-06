@@ -12,6 +12,14 @@ function emptyPaymentRow() {
         terminalId: '',
         reference: '',
         notes: '',
+        // Room Charge: a room picked from the grid, plus who signed for it.
+        roomId: '',
+        roomLabel: '',
+        roomTypeName: '',
+        guestName: '',
+        guestRef: '',
+        guestSuggested: false,
+        pickerOpen: true,
     };
 }
 
@@ -34,6 +42,11 @@ export function orderPayment(config) {
         methods: config.methods,
         cardBrands: config.cardBrands ?? [],
         settlementMethods: config.settlementMethods ?? [],
+        // Room picker (App\Support\RoomChargePicker): active rooms grouped
+        // by type, room charges per room today, guest last used per room.
+        roomGroups: config.rooms?.groups ?? [],
+        chargedToday: config.rooms?.chargedToday ?? {},
+        lastGuest: config.rooms?.lastGuest ?? {},
         // Correcting a paid bill (checkout-form's $lateDiscount mode): the
         // bill's current discounts start ticked, and what was paid is the
         // figure the new total is compared against.
@@ -63,7 +76,21 @@ export function orderPayment(config) {
                 eligMode: 'items',
                 itemIds: [],
                 eligibleAmount: '',
+                // 'per_person' rules (Diplomat): the group's headcount starts
+                // at the order's pax when one was recorded.
+                totalPersons: config.orderPax || '',
+                qualifiedPersons: 1,
             };
+        },
+
+        // Mirrors CheckoutDiscountResolver::shareOf — bill ÷ persons ×
+        // qualifying persons, rounded to the centavo.
+        perPersonShare(rule) {
+            const sel = this.selections[rule.id];
+            const persons = parseInt(sel?.totalPersons, 10) || 0;
+            const qualified = parseInt(sel?.qualifiedPersons, 10) || 0;
+            if (persons < 1 || qualified < 1) return 0;
+            return Math.round((this.orderTotal * Math.min(qualified, persons) / persons) * 100) / 100;
         },
 
         get selectedRules() {
@@ -95,6 +122,7 @@ export function orderPayment(config) {
         eligibleBase(rule) {
             const sel = this.selections[rule.id];
             if (!sel) return 0;
+            if (rule.scope === 'per_person') return this.perPersonShare(rule);
             if (rule.scope === 'eligible_items') {
                 if (sel.eligMode === 'amount') return Math.min(Number(sel.eligibleAmount) || 0, this.orderTotal);
                 return this.orderItems.filter((i) => sel.itemIds.includes(i.id)).reduce((sum, i) => sum + i.amount, 0);
@@ -107,6 +135,15 @@ export function orderPayment(config) {
         // resulting discount number.
         eligibleScopeInfo(rule) {
             const sel = this.selections[rule.id];
+            if (sel && rule.scope === 'per_person') {
+                const persons = parseInt(sel.totalPersons, 10) || 0;
+                const qualified = parseInt(sel.qualifiedPersons, 10) || 0;
+                return {
+                    eligibleNames: null,
+                    eligibleGross: this.perPersonShare(rule),
+                    personsNote: persons > 0 && qualified > 0 ? `${qualified} / ${persons}` : null,
+                };
+            }
             if (!sel || rule.scope !== 'eligible_items') {
                 return { eligibleNames: null, eligibleGross: null };
             }
@@ -140,6 +177,13 @@ export function orderPayment(config) {
                 if (rule.maxDiscount !== null) disc = Math.min(disc, rule.maxDiscount);
                 statutoryDue += net - disc;
 
+                if (pct === 0) {
+                    // VAT-exempt only (Diplomat): the exemption IS the whole
+                    // effect, so it carries the rule's name and scope instead
+                    // of a "−₱0.00" discount line beside it.
+                    lines.push({ kind: 'vatExemption', amount: vatExemption, ruleName: rule.name, ...this.eligibleScopeInfo(rule) });
+                    continue;
+                }
                 if (vatExemption > 0.004) {
                     lines.push({ kind: 'vatExemption', amount: vatExemption });
                 }
@@ -271,6 +315,48 @@ export function orderPayment(config) {
         // of the mode it's paid through, as if that mode were picked directly.
         paidAs(row) {
             return row.method === 'room_charge' ? (row.settledVia || 'room_charge') : row.method;
+        },
+
+        // "51" → 510–517; "PH" → every Pension House room.
+        filteredRoomGroups(query) {
+            const q = String(query ?? '').trim().toLowerCase();
+            if (q === '') return this.roomGroups;
+            return this.roomGroups
+                .map((group) => ({
+                    ...group,
+                    rooms: group.rooms.filter((room) => room.no.toLowerCase().startsWith(q)
+                        || room.label.toLowerCase().includes(q)
+                        || group.name.toLowerCase().includes(q)),
+                }))
+                .filter((group) => group.rooms.length > 0);
+        },
+
+        pickRoom(row, room) {
+            const changed = row.roomId !== room.id;
+            row.roomId = room.id;
+            row.roomLabel = room.label;
+            row.roomTypeName = room.typeName;
+            row.pickerOpen = false;
+            // Offer the name last charged to this room (past 24h), never
+            // over something the cashier already typed.
+            if (changed && (row.guestName === '' || row.guestSuggested)) {
+                const suggestion = this.lastGuest[room.id] ?? '';
+                row.guestName = suggestion;
+                row.guestSuggested = suggestion !== '';
+            }
+        },
+
+        // Type a room number + Enter: an exact number wins, else the only match.
+        pickTypedRoom(row, query) {
+            const q = String(query ?? '').trim().toLowerCase();
+            if (q === '') return;
+            const rooms = this.filteredRoomGroups(q).flatMap((group) => group.rooms);
+            const room = rooms.find((r) => r.no.toLowerCase() === q) ?? (rooms.length === 1 ? rooms[0] : null);
+            if (room) this.pickRoom(row, room);
+        },
+
+        get roomChargeRows() {
+            return this.payments.filter((row) => row.method === 'room_charge');
         },
 
         settlementLabel(value) {

@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use App\Concerns\LogsAuditActivity;
+use App\Concerns\RecordsRoomCharge;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\PaymentMethod;
 use Illuminate\Database\Eloquent\Model;
@@ -18,6 +19,7 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 class OrderPayment extends Model
 {
     use LogsAuditActivity;
+    use RecordsRoomCharge;
 
     protected $fillable = [
         'order_id',
@@ -35,6 +37,13 @@ class OrderPayment extends Model
         'terminal_id',
         'reference',
         'charged_to',
+        // Room Charge: the room picked from `rooms`, with its number and type
+        // code snapshotted, plus who signed for it. See roomLabel().
+        'room_id',
+        'room_no',
+        'room_type_code',
+        'guest_name',
+        'guest_ref',
         'notes',
         'received_by',
         'received_at',
@@ -90,6 +99,10 @@ class OrderPayment extends Model
     {
         if ($this->payment_method === PaymentMethod::Card && $this->card_brand) {
             return __('Card (:brand)', ['brand' => \App\Enums\CardBrand::tryFrom($this->card_brand)?->label() ?? $this->card_brand]);
+        }
+
+        if ($this->payment_method === PaymentMethod::RoomCharge && $this->roomLabel() !== null) {
+            return __('Room Charge — Room :room', ['room' => $this->roomLabel()]);
         }
 
         if ($this->payment_method === PaymentMethod::RoomCharge && $this->settled_via) {
