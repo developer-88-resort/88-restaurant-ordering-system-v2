@@ -155,6 +155,7 @@ class ReportController extends Controller
             });
             $methods = $this->buildPaymentMethodTotals($start, $end, $scope);
             $roomCharges = $this->buildRoomCharges($start, $end, $scope);
+            $spotCharges = self::spotChargeSummary($this->buildSpotChargeRows($start, $end, $scope));
 
             return [
                 'key' => $key,
@@ -170,7 +171,8 @@ class ReportController extends Controller
                 'legacyRoomChargesTotal' => $roomCharges['legacyRoomChargesTotal'],
                 'roomChargesTotal' => $roomCharges['total'],
                 'roomChargesCount' => $roomCharges['count'],
-                'grandTotal' => $methods['total'] + $roomCharges['total'],
+                'spotCharges' => $spotCharges,
+                'grandTotal' => $methods['total'] + $roomCharges['total'] + $spotCharges['total'],
             ];
         })->filter(fn (array $section) => $section['spaceIds'] !== [] || $section['accountMatch'] !== null);
 
@@ -188,6 +190,7 @@ class ReportController extends Controller
 
         $paymentMethods = $this->buildPaymentMethodTotals($start, $end, $mainScope);
         $roomCharges = $this->buildRoomCharges($start, $end, $mainScope);
+        $mainSpotRows = $this->buildSpotChargeRows($start, $end, $mainScope);
 
         // Massage has its own orders and payments (massage_payments), shown
         // as one more separately counted section, after the outlets above.
@@ -196,6 +199,9 @@ class ReportController extends Controller
         // Every room charge of the period, whatever table or department it
         // came from, as the one figure front desk's postings tally against.
         $allRoomCharges = $this->buildAllRoomCharges($roomCharges['rows'], $separateSections);
+
+        // Locker and Kubo charges, likewise: every outlet, per locker / kubo.
+        $allSpotCharges = $this->buildAllSpotCharges($mainSpotRows, $separateSections);
 
         $bestSellers = DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
@@ -292,6 +298,8 @@ class ReportController extends Controller
             'roomChargesCount' => $roomCharges['count'],
             'roomChargesByMode' => $roomCharges['byMode'],
             'allRoomCharges' => $allRoomCharges,
+            'allSpotCharges' => $allSpotCharges,
+            'mainSpotCharges' => self::mainSpotCharges($mainSpotRows),
             'separateSections' => $separateSections,
             'comparison' => $comparison,
             'bestSellers' => $bestSellers,
@@ -345,10 +353,12 @@ class ReportController extends Controller
             ->orderBy('received_at')
             ->get();
 
-        [$roomCharges, $collected] = $payments->partition(fn (MassagePayment $payment) => $payment->payment_method === PaymentMethod::RoomCharge);
+        [$charged, $collected] = $payments->partition(fn (MassagePayment $payment) => $payment->payment_method->isChargeToAccount());
+        [$spotRows, $roomCharges] = $charged->partition(fn (MassagePayment $payment) => $payment->payment_method->isSpotCharge());
+        $spotCharges = self::spotChargeSummary($spotRows->values());
 
         $methods = collect(PaymentMethod::cases())
-            ->reject(fn (PaymentMethod $method) => $method === PaymentMethod::RoomCharge)
+            ->reject(fn (PaymentMethod $method) => $method->isChargeToAccount())
             ->map(function (PaymentMethod $method) use ($collected) {
                 $rows = $collected->filter(fn (MassagePayment $payment) => $payment->payment_method === $method);
 
@@ -384,7 +394,8 @@ class ReportController extends Controller
             'legacyRoomChargesTotal' => $roomGroups['legacyRoomChargesTotal'],
             'roomChargesTotal' => $roomChargesTotal,
             'roomChargesCount' => $roomCharges->count(),
-            'grandTotal' => $methodsTotal + $roomChargesTotal,
+            'spotCharges' => $spotCharges,
+            'grandTotal' => $methodsTotal + $roomChargesTotal + $spotCharges['total'],
         ];
     }
 
@@ -420,7 +431,7 @@ class ReportController extends Controller
         $rows = DB::table('order_payments')
             ->join('orders', 'orders.id', '=', 'order_payments.order_id')
             ->where('order_payments.status', OrderPaymentStatus::Recorded->value)
-            ->where('order_payments.payment_method', '!=', PaymentMethod::RoomCharge->value)
+            ->whereNotIn('order_payments.payment_method', self::chargeMethodValues())
             ->whereNull('orders.merged_into_order_id')
             ->where($scope)
             ->whereBetween('order_payments.received_at', [$start, $end])
@@ -448,7 +459,7 @@ class ReportController extends Controller
         // "Other" is no longer offered at checkout, so it only shows when
         // older payments in the period were recorded that way.
         $unused = collect(PaymentMethod::selectable())
-            ->reject(fn (PaymentMethod $method) => $method === PaymentMethod::RoomCharge)
+            ->reject(fn (PaymentMethod $method) => $method->isChargeToAccount())
             ->reject(fn (PaymentMethod $method) => $rows->contains('payment_method', $method->value))
             ->map(fn (PaymentMethod $method) => (object) [
                 'payment_method' => $method->value,
@@ -549,6 +560,148 @@ class ReportController extends Controller
             'total' => (float) $rows->sum('amount'),
             'count' => $rows->count(),
         ];
+    }
+
+    /**
+     * Room, Locker and Kubo Charge — charged now, settled at the front desk,
+     * so never counted as money in the drawer.
+     *
+     * @return list<string>
+     */
+    protected static function chargeMethodValues(): array
+    {
+        return array_values(array_map(
+            fn (PaymentMethod $method) => $method->value,
+            array_filter(PaymentMethod::cases(), fn (PaymentMethod $method) => $method->isChargeToAccount()),
+        ));
+    }
+
+    /**
+     * The Locker and Kubo Charges of the period for these orders — same rules
+     * as buildRoomCharges: recorded, by when taken, merged-away slips left out.
+     *
+     * @param  callable(\Illuminate\Database\Eloquent\Builder): mixed  $scope
+     * @return \Illuminate\Support\Collection<int, OrderPayment>
+     */
+    protected function buildSpotChargeRows(Carbon $start, Carbon $end, callable $scope): \Illuminate\Support\Collection
+    {
+        return OrderPayment::with(['order.area', 'order.space', 'order.spaceCategory', 'receivedBy'])
+            ->select('order_payments.*')
+            ->join('orders', 'orders.id', '=', 'order_payments.order_id')
+            ->whereIn('order_payments.payment_method', array_map(fn (PaymentMethod $method) => $method->value, PaymentMethod::spotMethods()))
+            ->where('order_payments.status', OrderPaymentStatus::Recorded->value)
+            ->whereBetween('order_payments.received_at', [$start, $end])
+            ->whereNull('orders.merged_into_order_id')
+            ->where($scope)
+            ->orderBy('order_payments.received_at')
+            ->get();
+    }
+
+    /**
+     * Locker and Kubo charges summed: a line per method (₱0 included, so a
+     * section always shows both), and per locker / kubo with a subtotal each,
+     * lockers first then kubos, by number.
+     *
+     * @param  \Illuminate\Support\Collection<int, OrderPayment|MassagePayment>  $rows
+     * @return array{rows: \Illuminate\Support\Collection, byMethod: \Illuminate\Support\Collection<int, object>, bySpot: \Illuminate\Support\Collection<int, object>, total: float, count: int}
+     */
+    public static function spotChargeSummary(\Illuminate\Support\Collection $rows): array
+    {
+        $methodOrder = array_flip(array_map(fn (PaymentMethod $method) => $method->value, PaymentMethod::spotMethods()));
+
+        $byMethod = collect(PaymentMethod::spotMethods())->map(function (PaymentMethod $method) use ($rows) {
+            $mine = $rows->filter(fn ($payment) => $payment->payment_method === $method);
+
+            return (object) [
+                'method' => $method->value,
+                'label' => $method->label(),
+                'count' => $mine->count(),
+                'total' => (float) $mine->sum('amount'),
+            ];
+        })->values();
+
+        $bySpot = $rows
+            ->groupBy(fn ($payment) => $payment->payment_method->value.':'.($payment->spot_no ?? ''))
+            ->map(function ($payments) {
+                $first = $payments->first();
+
+                return (object) [
+                    'label' => $first->spotLabel() ?? ($first->charged_to ?: $first->payment_method->label()),
+                    'method' => $first->payment_method->value,
+                    'spot_no' => $first->spot_no,
+                    'payments' => $payments->sortBy('received_at')->values(),
+                    'count' => $payments->count(),
+                    'total' => (float) $payments->sum('amount'),
+                ];
+            })
+            ->sort(fn ($a, $b) => [$methodOrder[$a->method] ?? PHP_INT_MAX, $a->spot_no ?? PHP_INT_MAX] <=> [$methodOrder[$b->method] ?? PHP_INT_MAX, $b->spot_no ?? PHP_INT_MAX])
+            ->values();
+
+        return [
+            'rows' => $rows,
+            'byMethod' => $byMethod,
+            'bySpot' => $bySpot,
+            'total' => (float) $rows->sum('amount'),
+            'count' => $rows->count(),
+        ];
+    }
+
+    /**
+     * Every Locker and Kubo Charge of the period, all outlets together (main
+     * tables, each separately tallied outlet, Massage) — laid out exactly
+     * like All Room Charges, one block per method: per outlet, then per
+     * locker / kubo with a subtotal each. Only regroups what the sections
+     * counted.
+     *
+     * @param  \Illuminate\Support\Collection<int, OrderPayment>  $mainRows
+     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $sections
+     * @return array<string, array<string, mixed>> keyed by method value
+     */
+    protected function buildAllSpotCharges(\Illuminate\Support\Collection $mainRows, \Illuminate\Support\Collection $sections): array
+    {
+        $outlets = collect([['label' => __('Main tables (IHAWAN)'), 'rows' => $mainRows]])
+            ->concat($sections->map(fn (array $section) => ['label' => $section['label'], 'rows' => $section['spotCharges']['rows']]));
+
+        return collect(PaymentMethod::spotMethods())->mapWithKeys(function (PaymentMethod $method) use ($outlets) {
+            $ofMethod = fn ($rows) => $rows->filter(fn ($payment) => $payment->payment_method === $method)->values();
+            $all = self::spotChargeSummary($outlets->flatMap(fn (array $outlet) => $ofMethod($outlet['rows']))->values());
+
+            return [$method->value => [
+                'method' => $method->value,
+                'label' => $method->label(),
+                'spotName' => $method->spotName(),
+                'byOutlet' => $outlets->map(fn (array $outlet) => (object) [
+                    'label' => $outlet['label'],
+                    'count' => $ofMethod($outlet['rows'])->count(),
+                    'total' => (float) $ofMethod($outlet['rows'])->sum('amount'),
+                ])->values(),
+                'bySpot' => $all['bySpot'],
+                'total' => $all['total'],
+                'count' => $all['count'],
+            ]];
+        })->all();
+    }
+
+    /**
+     * The main tables' own Locker and Kubo charges, one block per method —
+     * the twin of "Room Charges — Main tables (IHAWAN)".
+     *
+     * @param  \Illuminate\Support\Collection<int, OrderPayment>  $mainRows
+     * @return array<string, array<string, mixed>> keyed by method value
+     */
+    protected static function mainSpotCharges(\Illuminate\Support\Collection $mainRows): array
+    {
+        return collect(PaymentMethod::spotMethods())->mapWithKeys(function (PaymentMethod $method) use ($mainRows) {
+            $summary = self::spotChargeSummary($mainRows->filter(fn ($payment) => $payment->payment_method === $method)->values());
+
+            return [$method->value => [
+                'label' => $method->label(),
+                'spotName' => $method->spotName(),
+                'bySpot' => $summary['bySpot'],
+                'total' => $summary['total'],
+                'count' => $summary['count'],
+            ]];
+        })->all();
     }
 
     /**

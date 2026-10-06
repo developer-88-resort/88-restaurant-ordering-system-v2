@@ -111,7 +111,7 @@ class ReportPaymentBreakdownTest extends TestCase
         $data = $this->reportData($this->boss());
         $byMethod = collect($data['paymentMethods'])->keyBy('payment_method');
 
-        $this->assertCount(count(PaymentMethod::selectable()) - 1, $data['paymentMethods'], 'Every method a cashier can pick, but Room Charge.');
+        $this->assertCount(count(array_filter(PaymentMethod::selectable(), fn (PaymentMethod $method) => ! $method->isChargeToAccount())), $data['paymentMethods'], 'Every method a cashier can pick, but the charges (room, locker, kubo).');
         $this->assertSame(0.0, $byMethod['gcash']->total_amount);
         $this->assertArrayNotHasKey('room_charge', $byMethod->all());
         $this->assertSame('cash', collect($data['paymentMethods'])->first()->payment_method, 'Methods with money come first.');

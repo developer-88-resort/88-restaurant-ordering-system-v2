@@ -193,6 +193,7 @@ class OrderController extends Controller
             // Room Charge: the room (must be active — PaymentFinalizer checks)
             // and, optionally, who signed for it.
             'payments.*.room_id' => ['nullable', 'integer'],
+            'payments.*.spot_no' => ['nullable', 'integer', 'min:1'],
             'payments.*.guest_name' => ['nullable', 'string', 'max:100'],
             'payments.*.guest_ref' => ['nullable', 'string', 'max:50'],
             'payments.*.reference' => ['nullable', 'string', 'max:255'],

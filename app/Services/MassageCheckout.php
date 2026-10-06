@@ -43,6 +43,7 @@ class MassageCheckout
                     'room_id' => $entry['room_id'] ?? null,
                     'room_no' => $entry['room_no'] ?? null,
                     'room_type_code' => $entry['room_type_code'] ?? null,
+                    'spot_no' => $entry['spot_no'] ?? null,
                     'guest_name' => $entry['guest_name'] ?? null,
                     'guest_ref' => $entry['guest_ref'] ?? null,
                     'status' => OrderPaymentStatus::Recorded,

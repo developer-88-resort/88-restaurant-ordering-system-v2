@@ -10,7 +10,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * The room side of a payment entry: a Room Charge goes on a room picked from
  * `rooms`, with its number and type code snapshotted (room_no,
  * room_type_code) and, optionally, who signed for it (guest_name,
- * guest_ref). Shared by the restaurant's order_payments and Massage's
+ * guest_ref — shown as "OS"). A Locker or Kubo Charge goes on a numbered
+ * locker or kubo instead (spot_no). Shared by the restaurant's order_payments and Massage's
  * massage_payments, which both take payment through the same payment rows
  * and PaymentFinalizer::validatePayments().
  */
@@ -39,6 +40,45 @@ trait RecordsRoomCharge
     public function roomLabel(): ?string
     {
         return $this->room_no !== null ? Room::formatLabel($this->room_no, $this->room_type_code) : null;
+    }
+
+    /** A Locker or Kubo Charge. */
+    public function isSpotCharge(): bool
+    {
+        return $this->payment_method?->isSpotCharge() ?? false;
+    }
+
+    /** "Locker 12", "Kubo 7"; null for anything not charged to a locker or kubo. */
+    public function spotLabel(): ?string
+    {
+        return $this->isSpotCharge() && $this->spot_no !== null
+            ? $this->payment_method->spotLabel($this->spot_no)
+            : null;
+    }
+
+    /**
+     * Where a charge goes, as the receipt's authorization prints it:
+     * "ROOM 511 PH", "LOCKER 12", "KUBO 7" — or an older charge's free text.
+     */
+    public function chargeTargetLabel(): string
+    {
+        if ($this->roomLabel() !== null) {
+            return __('ROOM').' '.$this->roomLabel();
+        }
+
+        if ($this->spotLabel() !== null) {
+            return mb_strtoupper($this->spotLabel());
+        }
+
+        return $this->charged_to ?: '—';
+    }
+
+    /** What `charged_to` says for a picked locker or kubo: "LOCKER 12 — Juan". */
+    public static function spotChargedToFor(string $spotLabel, ?string $guestName): string
+    {
+        $guestName = trim((string) $guestName);
+
+        return mb_strtoupper($spotLabel).($guestName !== '' ? ' — '.$guestName : '');
     }
 
     /** The type's full name ("Pension House"), while the room still exists. */

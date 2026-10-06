@@ -6,7 +6,7 @@
 --}}
 <table class="data">
     <thead>
-        <tr><th>{{ __('Received') }}</th><th>{{ __('Order') }}</th><th>{{ __('Room') }}</th><th>{{ __('Guest') }}</th><th>{{ __('Guest ref') }}</th><th>{{ __('Recorded by') }}</th><th class="right">{{ __('Amount') }}</th></tr>
+        <tr><th>{{ __('Received') }}</th><th>{{ __('Order') }}</th><th>{{ __('Room') }}</th><th>{{ __('Guest') }}</th><th>{{ __('OS') }}</th><th>{{ __('Recorded by') }}</th><th class="right">{{ __('Amount') }}</th></tr>
     </thead>
     <tbody>
         @foreach ($byRoom as $room)

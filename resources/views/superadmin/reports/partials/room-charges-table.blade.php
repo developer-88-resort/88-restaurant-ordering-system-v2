@@ -21,7 +21,7 @@
                 <th scope="col" class="{{ $head }} text-center">{{ __('Order') }}</th>
                 <th scope="col" class="{{ $head }} text-center">{{ __('Room') }}</th>
                 <th scope="col" class="{{ $head }} text-center">{{ __('Guest') }}</th>
-                <th scope="col" class="{{ $head }} text-center">{{ __('Guest ref') }}</th>
+                <th scope="col" class="{{ $head }} text-center">{{ __('OS') }}</th>
                 <th scope="col" class="{{ $head }} text-center">{{ __('Recorded by') }}</th>
                 <th scope="col" class="{{ $head }} text-center">{{ __('Amount') }}</th>
             </tr>

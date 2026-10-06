@@ -94,7 +94,72 @@
                                                class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
                                         <p x-show="row.guestSuggested" x-cloak class="mt-0.5 text-[10px] text-gray-400">{{ __('Last name used on this room in the past 24 hours — change it if someone else is signing.') }}</p>
                                     </div>
-                                    <input type="text" x-model="row.guestRef" maxlength="50" placeholder="{{ __('Guest ID / Reg No (optional)') }}"
+                                    <input type="text" x-model="row.guestRef" maxlength="50" placeholder="{{ __('OS (optional)') }}"
+                                           class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
+                                    <p class="text-[10px] text-gray-400">{{ __('To be settled at front desk — nothing is collected here.') }}</p>
+                                </div>
+                            </template>
+
+                            {{-- Locker Charge / Kubo Charge: same flow as a room —
+                                 one numbered locker (1–50) or kubo (1–20) per row,
+                                 optionally who signed and the OS no. Settled at the
+                                 front desk; nothing is collected here. --}}
+                            <template x-if="isSpotMethod(row.method)">
+                                <div class="space-y-2" x-data="{ spotSearch: '' }">
+                                    <div class="relative">
+                                        <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500"
+                                               x-text="'{{ __('Charge to') }} ' + spotInfo(row.method).name.toLowerCase()"></label>
+
+                                        <div x-show="pickedSpot(row) && ! row.pickerOpen" class="mt-0.5 flex items-center justify-between gap-2 rounded-xl border border-[#8A3330] bg-[#FDF7F5] px-3 py-2">
+                                            <p class="text-base font-bold uppercase text-[#8A3330] tabular-nums" x-text="spotLabel(row)"></p>
+                                            <button type="button" @click="row.pickerOpen = true; $nextTick(() => $el.closest('.relative').querySelector('input[type=search]')?.focus())"
+                                                    class="shrink-0 text-xs font-semibold text-[#8A3330] hover:underline">{{ __('Change') }}</button>
+                                        </div>
+
+                                        <div x-show="! pickedSpot(row) || row.pickerOpen" class="mt-0.5 space-y-2">
+                                            <input type="search" x-model="spotSearch" inputmode="numeric" autocomplete="off"
+                                                   @keydown.enter.prevent="pickTypedSpot(row, spotSearch); spotSearch = ''"
+                                                   :placeholder="'{{ __('Type the') }} ' + spotInfo(row.method).name.toLowerCase() + ' {{ __('no. and press Enter') }} (1–' + spotInfo(row.method).count + ')'"
+                                                   class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
+                                            <div class="max-h-80 overflow-y-auto overscroll-contain space-y-3 pr-0.5">
+                                                <template x-for="group in filteredSpotGroups(row.method, spotSearch)" :key="row.method + group.label">
+                                                    <div>
+                                                        <p class="mb-1 text-[10px] font-semibold uppercase tracking-wider text-slate-500" x-text="spotInfo(row.method).name + ' ' + group.label"></p>
+                                                        <div class="grid grid-cols-5 gap-1.5">
+                                                            <template x-for="no in group.nos" :key="no">
+                                                                <button type="button" @click="pickSpot(row, no); spotSearch = ''"
+                                                                        class="relative min-h-12 rounded-xl border px-1 py-1.5 text-center transition focus:outline-none focus-visible:ring-2 focus-visible:ring-[#8A3330]/40"
+                                                                        :class="pickedSpot(row) === no ? 'border-[#8A3330] bg-[#8A3330] text-white' : 'border-slate-200 bg-white text-gray-900 hover:border-[#8A3330]/50 hover:bg-[#FDF7F5]'">
+                                                                    <span class="block text-sm font-bold tabular-nums" x-text="no"></span>
+                                                                    <span x-show="spotChargedToday(row, no)" x-cloak
+                                                                          class="absolute -right-1 -top-1 rounded-full bg-amber-500 px-1.5 text-[9px] font-bold leading-4 text-white"
+                                                                          :title="'{{ __('Charges today') }}: ' + spotChargedToday(row, no)"
+                                                                          x-text="'×' + spotChargedToday(row, no)"></span>
+                                                                </button>
+                                                            </template>
+                                                        </div>
+                                                    </div>
+                                                </template>
+                                                <p x-show="filteredSpotGroups(row.method, spotSearch).length === 0" class="text-xs text-gray-400">{{ __('No number matches.') }}</p>
+                                            </div>
+                                        </div>
+
+                                        {{-- Keeps the form from submitting with nothing picked. --}}
+                                        <input type="text" :value="pickedSpot(row)" required tabindex="-1" aria-hidden="true"
+                                               class="pointer-events-none absolute inset-x-0 bottom-0 h-px w-full opacity-0"
+                                               oninvalid="this.setCustomValidity('{{ __('Pick the locker or kubo number.') }}')" oninput="this.setCustomValidity('')">
+                                    </div>
+
+                                    <p x-show="pickedSpot(row) && spotChargedToday(row, pickedSpot(row))" x-cloak class="rounded-lg bg-amber-50 px-3 py-1.5 text-[11px] text-amber-800"
+                                       x-text="spotLabel(row) + ' {{ __('already has') }} ' + spotChargedToday(row, pickedSpot(row)) + ' {{ __('charge(s) today — double-check the number.') }}'"></p>
+
+                                    <div>
+                                        <input type="text" x-model="row.guestName" @input="row.guestSuggested = false" maxlength="100"
+                                               placeholder="{{ __('Guest name (optional)') }}"
+                                               class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
+                                        <p x-show="row.guestSuggested" x-cloak class="mt-0.5 text-[10px] text-gray-400">{{ __('Last name used on this number in the past 24 hours — change it if someone else is signing.') }}</p>
+                                    </div>
+                                    <input type="text" x-model="row.guestRef" maxlength="50" placeholder="{{ __('OS (optional)') }}"
                                            class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
                                     <p class="text-[10px] text-gray-400">{{ __('To be settled at front desk — nothing is collected here.') }}</p>
                                 </div>
@@ -193,8 +258,9 @@
                     <input type="hidden" :name="'payments[' + pIndex + '][card_brand]'" :value="paidAs(row) === 'card' ? row.cardBrand : ''">
                     {{-- Room Charge: the server writes charged_to from the room + guest. --}}
                     <input type="hidden" :name="'payments[' + pIndex + '][room_id]'" :value="row.method === 'room_charge' ? row.roomId : ''">
-                    <input type="hidden" :name="'payments[' + pIndex + '][guest_name]'" :value="row.method === 'room_charge' ? row.guestName : ''">
-                    <input type="hidden" :name="'payments[' + pIndex + '][guest_ref]'" :value="row.method === 'room_charge' ? row.guestRef : ''">
+                    <input type="hidden" :name="'payments[' + pIndex + '][spot_no]'" :value="isSpotMethod(row.method) ? pickedSpot(row) : ''">
+                    <input type="hidden" :name="'payments[' + pIndex + '][guest_name]'" :value="row.method === 'room_charge' || isSpotMethod(row.method) ? row.guestName : ''">
+                    <input type="hidden" :name="'payments[' + pIndex + '][guest_ref]'" :value="row.method === 'room_charge' || isSpotMethod(row.method) ? row.guestRef : ''">
                     <input type="hidden" :name="'payments[' + pIndex + '][card_last_four]'" :value="row.cardLastFour">
                     <input type="hidden" :name="'payments[' + pIndex + '][terminal_reference]'" :value="row.terminalReference">
                     <input type="hidden" :name="'payments[' + pIndex + '][approval_code]'" :value="row.approvalCode">

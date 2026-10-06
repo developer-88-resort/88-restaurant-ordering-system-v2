@@ -50,6 +50,8 @@ class FinalizeOrderPaymentRequest extends FormRequest
             // Room Charge: the room (must be active — checked in
             // PaymentFinalizer) and, optionally, who signed for it.
             'payments.*.room_id' => ['nullable', 'integer'],
+            // Locker / Kubo Charge: which one (range checked in PaymentFinalizer).
+            'payments.*.spot_no' => ['nullable', 'integer', 'min:1'],
             'payments.*.guest_name' => ['nullable', 'string', 'max:100'],
             'payments.*.guest_ref' => ['nullable', 'string', 'max:50'],
             'payments.*.notes' => ['nullable', 'string', 'max:500'],

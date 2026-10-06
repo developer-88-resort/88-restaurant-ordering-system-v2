@@ -67,6 +67,47 @@ class RoomChargePicker
             'groups' => $groups,
             'chargedToday' => (object) $chargedToday,
             'lastGuest' => (object) $lastGuest,
+            'spots' => self::spots(),
         ];
+    }
+
+    /**
+     * Locker Charge and Kubo Charge: every locker / kubo by number, in
+     * groups of ten, with the same "charged today" count and last guest
+     * (past 24 hours) as a room — keyed by method, then number.
+     *
+     * @return array<string, array{name: string, count: int, groups: list<array{label: string, nos: list<int>}>, chargedToday: object, lastGuest: object}>
+     */
+    protected static function spots(): array
+    {
+        $recentOf = fn (string $model) => $model::query()
+            ->whereIn('payment_method', array_map(fn (PaymentMethod $method) => $method->value, PaymentMethod::spotMethods()))
+            ->where('status', OrderPaymentStatus::Recorded->value)
+            ->whereNotNull('spot_no')
+            ->where('received_at', '>=', now()->subDay())
+            ->get(['payment_method', 'spot_no', 'guest_name', 'received_at']);
+
+        $recent = $recentOf(OrderPayment::class)
+            ->concat($recentOf(MassagePayment::class))
+            ->sortBy('received_at')
+            ->values();
+
+        return collect(PaymentMethod::spotMethods())->mapWithKeys(function (PaymentMethod $method) use ($recent) {
+            $mine = $recent->filter(fn ($payment) => $payment->payment_method === $method);
+
+            return [$method->value => [
+                'name' => $method->spotName(),
+                'count' => $method->spotCount(),
+                'groups' => collect(range(1, $method->spotCount()))
+                    ->chunk(10)
+                    ->map(fn ($nos) => ['label' => $nos->first().'–'.$nos->last(), 'nos' => $nos->values()->all()])
+                    ->values()
+                    ->all(),
+                'chargedToday' => (object) $mine->filter(fn ($payment) => $payment->received_at->isToday())->countBy('spot_no')->all(),
+                'lastGuest' => (object) $mine->filter(fn ($payment) => filled($payment->guest_name))
+                    ->mapWithKeys(fn ($payment) => [$payment->spot_no => $payment->guest_name])
+                    ->all(),
+            ]];
+        })->all();
     }
 }

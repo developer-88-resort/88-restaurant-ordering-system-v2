@@ -20,6 +20,10 @@ function emptyPaymentRow() {
         guestRef: '',
         guestSuggested: false,
         pickerOpen: true,
+        // Locker / Kubo Charge: the number picked, and for which of the two
+        // (switching the method clears it — Locker 12 is not Kubo 12).
+        spotNo: '',
+        spotMethod: '',
     };
 }
 
@@ -47,6 +51,9 @@ export function orderPayment(config) {
         roomGroups: config.rooms?.groups ?? [],
         chargedToday: config.rooms?.chargedToday ?? {},
         lastGuest: config.rooms?.lastGuest ?? {},
+        // Locker / Kubo Charge (RoomChargePicker::spots): per method, the
+        // numbers in groups of ten, charges today and last guest per number.
+        spots: config.rooms?.spots ?? {},
         // Correcting a paid bill (checkout-form's $lateDiscount mode): the
         // bill's current discounts start ticked, and what was paid is the
         // figure the new total is compared against.
@@ -383,6 +390,70 @@ export function orderPayment(config) {
 
         get roomChargeRows() {
             return this.payments.filter((row) => row.method === 'room_charge');
+        },
+
+        // Locker Charge / Kubo Charge.
+        isSpotMethod(method) {
+            return Object.prototype.hasOwnProperty.call(this.spots, method);
+        },
+
+        spotInfo(method) {
+            return this.spots[method] ?? { name: '', count: 0, groups: [], chargedToday: {}, lastGuest: {} };
+        },
+
+        // The number picked for the row's current method, or ''.
+        pickedSpot(row) {
+            return row.spotMethod === row.method ? row.spotNo : '';
+        },
+
+        spotLabel(row) {
+            const no = this.pickedSpot(row);
+            return no ? this.spotInfo(row.method).name + ' ' + no : '';
+        },
+
+        spotChargedToday(row, no) {
+            return this.spotInfo(row.method).chargedToday[no] ?? 0;
+        },
+
+        // "1" → 1, 10–19; groups with nothing left are dropped.
+        filteredSpotGroups(method, query) {
+            const q = String(query ?? '').trim();
+            const groups = this.spotInfo(method).groups;
+            if (q === '') return groups;
+            return groups
+                .map((group) => ({ ...group, nos: group.nos.filter((no) => String(no).startsWith(q)) }))
+                .filter((group) => group.nos.length > 0);
+        },
+
+        pickSpot(row, no) {
+            const changed = this.pickedSpot(row) !== no;
+            row.spotNo = no;
+            row.spotMethod = row.method;
+            row.pickerOpen = false;
+            if (changed && (row.guestName === '' || row.guestSuggested)) {
+                const suggestion = this.spotInfo(row.method).lastGuest[no] ?? '';
+                row.guestName = suggestion;
+                row.guestSuggested = suggestion !== '';
+            }
+        },
+
+        // Type a number + Enter.
+        pickTypedSpot(row, query) {
+            const no = parseInt(String(query ?? '').trim(), 10);
+            if (no >= 1 && no <= this.spotInfo(row.method).count) this.pickSpot(row, no);
+        },
+
+        // Every room, locker and kubo charge, spelled out in the confirm dialog.
+        get chargeConfirmations() {
+            return this.payments
+                .filter((row) => row.method === 'room_charge' || this.isSpotMethod(row.method))
+                .map((row) => ({
+                    amount: Number(row.amount) || 0,
+                    target: row.method === 'room_charge'
+                        ? 'ROOM ' + (row.roomLabel || '?') + (row.roomTypeName ? ' (' + row.roomTypeName + ')' : '')
+                        : (this.spotLabel(row) || this.spotInfo(row.method).name + ' ?').toUpperCase(),
+                    guestName: row.guestName,
+                }));
         },
 
         settlementLabel(value) {

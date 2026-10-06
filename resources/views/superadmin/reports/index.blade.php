@@ -167,7 +167,7 @@
             <div>
                 <h3 class="text-sm font-bold text-slate-900">{{ __('Collected by Payment Method (IHAWAN)') }}</h3>
                 <p class="mt-0.5 text-xs text-slate-500">{{ __('By the date the money was received. Voided payments excluded.') }}</p>
-                <p class="mt-0.5 text-xs text-slate-500">{{ __('Room charges are not included here — see Room Charges below.') }}</p>
+                <p class="mt-0.5 text-xs text-slate-500">{{ __('Room, locker and kubo charges are not included here — see their own sections below.') }}</p>
                 @if ($separateSections->isNotEmpty())
                     <p class="mt-0.5 text-xs text-slate-500">{{ __('Sales from :names are not included here — each has its own section below.', ['names' => $separateSections->pluck('label')->implode(', ')]) }}</p>
                 @endif
@@ -275,6 +275,60 @@
         @endif
     </div>
 
+    {{-- Every Locker Charge and every Kubo Charge of the period, laid out
+         like All Room Charges: all outlets together (main tables, each
+         separately tallied outlet and Massage), per outlet, then per locker
+         / kubo. Settled at the front desk; adds nothing to any Grand Total. --}}
+    @foreach ($allSpotCharges as $spotAll)
+        <div class="animate-fade-slide-up mb-6 overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm [animation-delay:306ms]">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                <div>
+                    <h3 class="text-sm font-bold text-slate-900">{{ __('All :methods', ['methods' => \Illuminate\Support\Str::plural($spotAll['label'])]) }}</h3>
+                    <p class="mt-0.5 text-xs text-slate-500">{{ __('Every outlet together — the total to tally against the front desk for the period.') }}</p>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="inline-flex items-center rounded-full bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700">
+                        {{ trans_choice(':count charge|:count charges', $spotAll['count'], ['count' => $spotAll['count']]) }}
+                    </span>
+                    <span class="inline-flex items-center rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700">
+                        &#8369;{{ number_format($spotAll['total'], 2) }}
+                    </span>
+                </div>
+            </div>
+
+            <div class="border-b border-slate-100 px-5 py-4">
+                <p class="text-xs font-medium text-slate-500">{{ __('By outlet') }}</p>
+                <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                    @foreach ($spotAll['byOutlet'] as $outlet)
+                        <div class="rounded-xl border border-slate-100 bg-[#FCF8F1] px-3 py-2.5 {{ $outlet->count === 0 ? 'opacity-60' : '' }}">
+                            <p class="truncate text-xs font-bold text-slate-600">{{ $outlet->label }}</p>
+                            <p class="mt-0.5 text-base font-semibold text-slate-900">&#8369;{{ number_format($outlet->total, 2) }}</p>
+                            <p class="text-[11px] text-slate-500">{{ trans_choice(':count charge|:count charges', $outlet->count, ['count' => $outlet->count]) }}</p>
+                        </div>
+                    @endforeach
+                    <div class="rounded-xl border border-[#8A3330]/25 bg-slate-50 px-3 py-2.5">
+                        <p class="truncate text-xs font-bold uppercase tracking-[0.06em] text-slate-700">{{ __('All outlets') }}</p>
+                        <p class="mt-0.5 text-base font-semibold text-amber-700">&#8369;{{ number_format($spotAll['total'], 2) }}</p>
+                        <p class="text-[11px] text-slate-500">{{ trans_choice(':count charge|:count charges', $spotAll['count'], ['count' => $spotAll['count']]) }}</p>
+                    </div>
+                </div>
+            </div>
+
+            @if ($spotAll['count'] > 0)
+                <details class="group">
+                    <summary class="cursor-pointer select-none px-5 py-3 text-xs font-semibold text-[#8A3330] hover:bg-slate-50">
+                        {{ __('Show every :method, per :spot', ['method' => mb_strtolower($spotAll['label']), 'spot' => mb_strtolower($spotAll['spotName'])]) }}
+                    </summary>
+                    @include('superadmin.reports.partials.spot-charges-table', [
+                        'bySpot' => $spotAll['bySpot'],
+                        'spotHeading' => $spotAll['spotName'],
+                        'total' => $spotAll['total'],
+                        'count' => $spotAll['count'],
+                    ])
+                </details>
+            @endif
+        </div>
+    @endforeach
     {{-- Room charges, on their own. Not money in the drawer: each of these
          bills went onto a guest's room and is collected at the front desk,
          so they stay out of the Grand Total above and are counted here,
@@ -335,6 +389,44 @@
         @endif
     </div>
 
+    {{-- The main tables' Locker and Kubo charges, each on its own like Room
+         Charges above: not money in the drawer, so not in the Grand Total. --}}
+    @foreach ($mainSpotCharges as $spotMain)
+        <div class="animate-fade-slide-up mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm [animation-delay:312ms]">
+            <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+                <div class="flex items-start gap-3">
+                    <span class="grid h-9 w-9 shrink-0 place-items-center rounded-xl bg-amber-50 text-amber-700">
+                        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" class="h-5 w-5" aria-hidden="true">
+                            <path stroke-linecap="round" stroke-linejoin="round" d="M15.75 5.25a3 3 0 013 3m3 0a6 6 0 01-7.029 5.912c-.563-.097-1.159.026-1.563.43L10.5 17.25H8.25v2.25H6v2.25H2.25v-2.818c0-.597.237-1.17.659-1.591l6.499-6.499c.404-.404.527-1 .43-1.563A6 6 0 1121.75 8.25z" />
+                        </svg>
+                    </span>
+                    <div>
+                        <h3 class="text-sm font-bold text-slate-900">{{ \Illuminate\Support\Str::plural($spotMain['label']) }} — {{ __('Main tables (IHAWAN)') }}</h3>
+                        <p class="mt-0.5 text-xs text-slate-500">{{ __('Bills charged to a :spot, to be settled at the front desk.', ['spot' => mb_strtolower($spotMain['spotName'])]) }}</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-2">
+                    <span class="inline-flex items-center rounded-full bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700">
+                        {{ trans_choice(':count charge|:count charges', $spotMain['count'], ['count' => $spotMain['count']]) }}
+                    </span>
+                    <span class="inline-flex items-center rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700">
+                        &#8369;{{ number_format($spotMain['total'], 2) }}
+                    </span>
+                </div>
+            </div>
+
+            @if ($spotMain['count'] === 0)
+                <p class="px-6 py-8 text-center text-sm text-slate-500">{{ __('No :methods in this period.', ['methods' => mb_strtolower(\Illuminate\Support\Str::plural($spotMain['label']))]) }}</p>
+            @else
+                @include('superadmin.reports.partials.spot-charges-table', [
+                    'bySpot' => $spotMain['bySpot'],
+                    'spotHeading' => $spotMain['spotName'],
+                    'total' => $spotMain['total'],
+                    'count' => $spotMain['count'],
+                ])
+            @endif
+        </div>
+    @endforeach
     {{-- Korean resto tables (spaces named "Korean resto …"), on their own:
          every method plus room charge, none of it in the tables above, so
          the main Grand Total still tallies against the cashiers' count. --}}
@@ -377,11 +469,18 @@
                             <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $separateSales['roomChargesCount'] }}</td>
                             <td class="px-5 py-3 text-center text-sm font-bold text-amber-700">&#8369;{{ number_format($separateSales['roomChargesTotal'], 2) }}</td>
                         </tr>
+                        @foreach ($separateSales['spotCharges']['byMethod'] as $method)
+                            <tr class="transition hover:bg-slate-50 {{ $method->count === 0 ? 'text-slate-500' : '' }}">
+                                <td class="px-5 py-3 text-sm font-bold text-amber-700">{{ $method->label }}</td>
+                                <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $method->count }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-amber-700">&#8369;{{ number_format($method->total, 2) }}</td>
+                            </tr>
+                        @endforeach
                     </tbody>
                     <tfoot class="border-t-2 border-slate-200 bg-slate-50">
                         <tr>
                             <td class="px-5 py-3 text-sm font-semibold uppercase tracking-[0.08em] text-slate-900">{{ __('Grand Total') }}</td>
-                            <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">{{ $separateSales['paymentMethodsCount'] + $separateSales['roomChargesCount'] }}</td>
+                            <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">{{ $separateSales['paymentMethodsCount'] + $separateSales['roomChargesCount'] + $separateSales['spotCharges']['count'] }}</td>
                             <td class="px-5 py-3 text-center text-base font-semibold text-slate-700">&#8369;{{ number_format($separateSales['grandTotal'], 2) }}</td>
                         </tr>
                     </tfoot>
@@ -398,6 +497,13 @@
                     'legacyTotal' => $separateSales['legacyRoomChargesTotal'],
                     'orderRoute' => $separateSales['orderRoute'] ?? 'orders.show',
                 ])
+            @endif
+
+            @if ($separateSales['spotCharges']['count'] > 0)
+                <div class="border-t border-slate-100 px-5 pt-4">
+                    <p class="text-xs font-medium text-slate-500">{{ __('Locker / kubo charges to bill') }}</p>
+                </div>
+                @include('superadmin.reports.partials.spot-charges-table', ['bySpot' => $separateSales['spotCharges']['bySpot']])
             @endif
         </div>
     @endforeach

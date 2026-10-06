@@ -95,7 +95,7 @@
     <h3>{{ __('Collected by Payment Method') }}</h3>
     {{-- Every collected method has a line, ₱0 included. Room charges are
          not collected here and have their own table below. --}}
-    <p class="empty">{{ __('Room charges are not included here — see Room Charges below.') }}</p>
+    <p class="empty">{{ __('Room, locker and kubo charges are not included here — see their own tables below.') }}</p>
     @if ($separateSections->isNotEmpty())
         <p class="empty">{{ __('Sales from :names are not included here — each has its own section below.', ['names' => $separateSections->pluck('label')->implode(', ')]) }}</p>
     @endif
@@ -153,6 +153,38 @@
         ])
     @endif
 
+    {{-- Every Locker / Kubo Charge of the period, all outlets together —
+         like All Room Charges. --}}
+    @foreach ($allSpotCharges as $spotAll)
+        <h3>{{ __('All :methods', ['methods' => \Illuminate\Support\Str::plural($spotAll['label'])]) }}</h3>
+        <table class="data">
+            <thead>
+                <tr><th>{{ __('Outlet') }}</th><th class="right">{{ __('Entries') }}</th><th class="right">{{ __('Amount') }}</th></tr>
+            </thead>
+            <tbody>
+                @foreach ($spotAll['byOutlet'] as $outlet)
+                    <tr>
+                        <td>{{ $outlet->label }}</td>
+                        <td class="right">{{ $outlet->count }}</td>
+                        <td class="right">&#8369;{{ number_format($outlet->total, 2) }}</td>
+                    </tr>
+                @endforeach
+                <tr>
+                    <td><strong>{{ __('All outlets') }}</strong></td>
+                    <td class="right"><strong>{{ $spotAll['count'] }}</strong></td>
+                    <td class="right"><strong>&#8369;{{ number_format($spotAll['total'], 2) }}</strong></td>
+                </tr>
+            </tbody>
+        </table>
+        @if ($spotAll['count'] > 0)
+            @include('superadmin.reports.partials.spot-charges-table-pdf', [
+                'bySpot' => $spotAll['bySpot'],
+                'spotHeading' => $spotAll['spotName'],
+                'total' => $spotAll['total'],
+                'count' => $spotAll['count'],
+            ])
+        @endif
+    @endforeach
     {{-- Each room charge, for the front desk to bill against. --}}
     <h3>{{ __('Room Charges — Main tables (IHAWAN)') }}</h3>
     @if ($roomCharges->isEmpty())
@@ -188,6 +220,20 @@
         ])
     @endif
 
+    {{-- The main tables' own Locker / Kubo charges, like Room Charges above. --}}
+    @foreach ($mainSpotCharges as $spotMain)
+        <h3>{{ \Illuminate\Support\Str::plural($spotMain['label']) }} — {{ __('Main tables (IHAWAN)') }}</h3>
+        @if ($spotMain['count'] === 0)
+            <p class="empty">{{ __('No :methods in this period.', ['methods' => mb_strtolower(\Illuminate\Support\Str::plural($spotMain['label']))]) }}</p>
+        @else
+            @include('superadmin.reports.partials.spot-charges-table-pdf', [
+                'bySpot' => $spotMain['bySpot'],
+                'spotHeading' => $spotMain['spotName'],
+                'total' => $spotMain['total'],
+                'count' => $spotMain['count'],
+            ])
+        @endif
+    @endforeach
     {{-- Korean resto tables, on their own — none of it is in the two
          tables above. --}}
     @foreach ($separateSections as $separateSales)
@@ -215,9 +261,16 @@
                     <td class="right">{{ $separateSales['roomChargesCount'] }}</td>
                     <td class="right">&#8369;{{ number_format($separateSales['roomChargesTotal'], 2) }}</td>
                 </tr>
+                @foreach ($separateSales['spotCharges']['byMethod'] as $method)
+                    <tr>
+                        <td>{{ $method->label }}</td>
+                        <td class="right">{{ $method->count }}</td>
+                        <td class="right">&#8369;{{ number_format($method->total, 2) }}</td>
+                    </tr>
+                @endforeach
                 <tr>
                     <td><strong>{{ __('Grand Total') }}</strong></td>
-                    <td class="right"><strong>{{ $separateSales['paymentMethodsCount'] + $separateSales['roomChargesCount'] }}</strong></td>
+                    <td class="right"><strong>{{ $separateSales['paymentMethodsCount'] + $separateSales['roomChargesCount'] + $separateSales['spotCharges']['count'] }}</strong></td>
                     <td class="right"><strong>&#8369;{{ number_format($separateSales['grandTotal'], 2) }}</strong></td>
                 </tr>
             </tbody>
@@ -229,6 +282,9 @@
                 'legacy' => $separateSales['legacyRoomCharges'],
                 'legacyTotal' => $separateSales['legacyRoomChargesTotal'],
             ])
+        @endif
+        @if ($separateSales['spotCharges']['count'] > 0)
+            @include('superadmin.reports.partials.spot-charges-table-pdf', ['bySpot' => $separateSales['spotCharges']['bySpot']])
         @endif
     @endforeach
 

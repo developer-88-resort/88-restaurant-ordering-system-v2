@@ -162,6 +162,7 @@ class PaymentFinalizer
                     'room_id' => $entry['room_id'] ?? null,
                     'room_no' => $entry['room_no'] ?? null,
                     'room_type_code' => $entry['room_type_code'] ?? null,
+                    'spot_no' => $entry['spot_no'] ?? null,
                     'guest_name' => $entry['guest_name'] ?? null,
                     'guest_ref' => $entry['guest_ref'] ?? null,
                     'status' => OrderPaymentStatus::Recorded,
@@ -268,6 +269,14 @@ class PaymentFinalizer
                 }
             } elseif ($method === PaymentMethod::RoomCharge) {
                 $entry = array_merge($entry, self::roomChargeFields($raw, $rawAmount));
+            } elseif ($method->isSpotCharge() && $carriedOver) {
+                // Locker / Kubo Charge carried over: same locker or kubo, same guest.
+                $entry['charged_to'] = isset($raw['charged_to']) ? trim((string) $raw['charged_to']) ?: null : null;
+                foreach (['spot_no', 'guest_name', 'guest_ref'] as $field) {
+                    $entry[$field] = $raw[$field] ?? null;
+                }
+            } elseif ($method->isSpotCharge()) {
+                $entry = array_merge($entry, self::spotChargeFields($method, $raw, $rawAmount));
             }
 
             // The method whose details apply: the room charge's mode, or the
@@ -327,7 +336,7 @@ class PaymentFinalizer
                             ]);
                         }
                     }
-                } elseif ($paidAs !== PaymentMethod::RoomCharge && $paidAs->requiresReference() && empty($entry['reference']) && ! $carriedOver) {
+                } elseif ($paidAs->requiresReference() && empty($entry['reference']) && ! $carriedOver) {
                     throw ValidationException::withMessages([
                         'payments' => __('A reference number is required for :method payments.', ['method' => $paidAs->label()]),
                     ]);
@@ -394,6 +403,45 @@ class PaymentFinalizer
             'guest_name' => $guestName,
             'guest_ref' => $guestRef,
             'charged_to' => OrderPayment::chargedToFor($room->label(), $guestName),
+            'settled_via' => null,
+        ];
+    }
+
+    /**
+     * A new Locker or Kubo Charge row: which locker (1–50) or kubo (1–20),
+     * an optional guest name / OS no., and the `charged_to` text older
+     * reports and exports read ("LOCKER 12 — Juan"). Like a room charge,
+     * nothing is collected here — it's settled at the front desk.
+     *
+     * @param  array<string, mixed>  $raw
+     * @return array<string, mixed>
+     */
+    protected static function spotChargeFields(PaymentMethod $method, array $raw, string $rawAmount): array
+    {
+        $no = isset($raw['spot_no']) && $raw['spot_no'] !== '' ? (int) $raw['spot_no'] : null;
+
+        if ($no === null || $no < 1 || $no > $method->spotCount()) {
+            throw ValidationException::withMessages([
+                'payments' => __('Pick the :spot for the :method.', ['spot' => mb_strtolower($method->spotName()), 'method' => mb_strtolower($method->label())]),
+            ]);
+        }
+
+        $label = $method->spotLabel($no);
+
+        if (bccomp($rawAmount, '0.00', 2) <= 0) {
+            throw ValidationException::withMessages([
+                'payments' => __('Enter the amount to charge to :spot.', ['spot' => $label]),
+            ]);
+        }
+
+        $guestName = isset($raw['guest_name']) ? trim((string) $raw['guest_name']) ?: null : null;
+        $guestRef = isset($raw['guest_ref']) ? trim((string) $raw['guest_ref']) ?: null : null;
+
+        return [
+            'spot_no' => $no,
+            'guest_name' => $guestName,
+            'guest_ref' => $guestRef,
+            'charged_to' => OrderPayment::spotChargedToFor($label, $guestName),
             'settled_via' => null,
         ];
     }

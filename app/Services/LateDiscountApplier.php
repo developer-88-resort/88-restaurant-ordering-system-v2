@@ -154,6 +154,7 @@ class LateDiscountApplier
                 'room_id' => $payment->room_id,
                 'room_no' => $payment->room_no,
                 'room_type_code' => $payment->room_type_code,
+                'spot_no' => $payment->spot_no,
                 'guest_name' => $payment->guest_name,
                 'guest_ref' => $payment->guest_ref,
                 // Taken as it was recorded, even from before a field was required.

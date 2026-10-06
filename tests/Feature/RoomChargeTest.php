@@ -84,7 +84,7 @@ class RoomChargeTest extends TestCase
         $this->actingAs($this->admin)->get(route('orders.show', $order))
             ->assertOk()
             ->assertSee('Charge to room')
-            ->assertSee('Guest ID / Reg No (optional)')
+            ->assertSee('OS (optional)')
             ->assertDontSee('Room No. / Guest name');
     }
 

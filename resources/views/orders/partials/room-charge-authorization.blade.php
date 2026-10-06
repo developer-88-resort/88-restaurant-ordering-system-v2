@@ -1,5 +1,5 @@
 {{--
-    Room Charge authorization — one block per room charge on this invoice,
+    Room / Locker / Kubo Charge authorization — one block per such charge on this invoice,
     only on the customer receipt (view / print / PDF), never on the kitchen
     slip. The guest prints their name and signs; front desk posts the charge
     to the room in WinCloud and writes the ORDER NO. (printed big for that
@@ -18,7 +18,7 @@
     $roomCharges = $order->payments
         ->where('order_invoice_snapshot_id', $invoice->id)
         ->where('status', \App\Enums\OrderPaymentStatus::Recorded)
-        ->where('payment_method', \App\Enums\PaymentMethod::RoomCharge)
+        ->filter(fn ($payment) => $payment->payment_method->isChargeToAccount())
         ->values();
     $copies = \App\Models\Setting::current()->room_charge_front_desk_copy
         ? [__('OUTLET COPY'), __('FRONT DESK COPY')]
@@ -35,7 +35,7 @@
                     </div>
                 @endif
                 <div style="border: 1px solid #000; padding: 8px 10px; font-size: 11px; line-height: 1.45; page-break-inside: avoid; color: #000;">
-                    <div style="text-align: center; font-weight: bold; font-size: 12px; letter-spacing: 0.04em;">{{ __('ROOM CHARGE AUTHORIZATION') }}</div>
+                    <div style="text-align: center; font-weight: bold; font-size: 12px; letter-spacing: 0.04em;">{{ mb_strtoupper($charge->payment_method->label()) }} {{ __('AUTHORIZATION') }}</div>
                     @if ($copyLabel)
                         <div style="text-align: center; font-size: 9px; letter-spacing: 0.08em;">{{ $copyLabel }}</div>
                     @endif
@@ -43,11 +43,7 @@
                     <div style="margin-top: 6px;">
                         {{ __('Charge to') }}:
                         <strong style="font-size: 13px;">
-                            @if ($charge->roomLabel() !== null)
-                                {{ __('ROOM') }} {{ $charge->roomLabel() }}@if ($charge->roomTypeName()) ({{ $charge->roomTypeName() }})@endif
-                            @else
-                                {{ $charge->charged_to ?: '—' }}
-                            @endif
+                            {{ $charge->chargeTargetLabel() }}@if ($charge->roomTypeName()) ({{ $charge->roomTypeName() }})@endif
                         </strong>
                     </div>
                     <div>{{ __('Amount') }}: <strong>&#8369;{{ number_format($charge->amount, 2) }}</strong></div>
@@ -60,7 +56,7 @@
 
                     @if ($charge->guest_name || $charge->guest_ref)
                         <div style="margin-top: 4px;">
-                            {{ __('Guest on record') }}: {{ $charge->guest_name ?: '—' }}@if ($charge->guest_ref) · {{ __('Ref') }}: {{ $charge->guest_ref }}@endif
+                            {{ __('Guest on record') }}: {{ $charge->guest_name ?: '—' }}@if ($charge->guest_ref) · {{ __('OS') }}: {{ $charge->guest_ref }}@endif
                         </div>
                     @endif
 

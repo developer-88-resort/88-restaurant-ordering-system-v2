@@ -42,6 +42,8 @@ class OrderPayment extends Model
         'room_id',
         'room_no',
         'room_type_code',
+        // Locker / Kubo Charge: which locker or kubo. See spotLabel().
+        'spot_no',
         'guest_name',
         'guest_ref',
         'notes',
@@ -63,6 +65,7 @@ class OrderPayment extends Model
             'change_amount' => 'decimal:2',
             'received_at' => 'datetime',
             'voided_at' => 'datetime',
+            'spot_no' => 'integer',
         ];
     }
 
@@ -103,6 +106,10 @@ class OrderPayment extends Model
 
         if ($this->payment_method === PaymentMethod::RoomCharge && $this->roomLabel() !== null) {
             return __('Room Charge — Room :room', ['room' => $this->roomLabel()]);
+        }
+
+        if ($this->spotLabel() !== null) {
+            return $this->payment_method->label().' — '.$this->spotLabel();
         }
 
         if ($this->payment_method === PaymentMethod::RoomCharge && $this->settled_via) {
