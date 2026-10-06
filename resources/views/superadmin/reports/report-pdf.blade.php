@@ -121,8 +121,40 @@
             </tbody>
         </table>
 
+    {{-- Every room charge of the period, all outlets together — the total
+         that tallies against the front desk's postings. --}}
+    <h3>{{ __('All Room Charges') }}</h3>
+    <table class="data">
+        <thead>
+            <tr><th>{{ __('Outlet') }}</th><th class="right">{{ __('Entries') }}</th><th class="right">{{ __('Amount') }}</th></tr>
+        </thead>
+        <tbody>
+            @foreach ($allRoomCharges['byOutlet'] as $outlet)
+                <tr>
+                    <td>{{ $outlet->label }}</td>
+                    <td class="right">{{ $outlet->count }}</td>
+                    <td class="right">&#8369;{{ number_format($outlet->total, 2) }}</td>
+                </tr>
+            @endforeach
+            <tr>
+                <td><strong>{{ __('All outlets') }}</strong></td>
+                <td class="right"><strong>{{ $allRoomCharges['count'] }}</strong></td>
+                <td class="right"><strong>&#8369;{{ number_format($allRoomCharges['total'], 2) }}</strong></td>
+            </tr>
+        </tbody>
+    </table>
+    @if ($allRoomCharges['count'] > 0)
+        @include('superadmin.reports.partials.room-charges-table-pdf', [
+            'byRoom' => $allRoomCharges['byRoom'],
+            'legacy' => $allRoomCharges['legacyRoomCharges'],
+            'legacyTotal' => $allRoomCharges['legacyRoomChargesTotal'],
+            'total' => $allRoomCharges['total'],
+            'count' => $allRoomCharges['count'],
+        ])
+    @endif
+
     {{-- Each room charge, for the front desk to bill against. --}}
-    <h3>{{ __('Room Charges') }}</h3>
+    <h3>{{ __('Room Charges — Main tables (IHAWAN)') }}</h3>
     @if ($roomCharges->isEmpty())
         <p class="empty">{{ __('No room charges in this period.') }}</p>
     @else

@@ -32,7 +32,7 @@
                     <tr class="transition hover:bg-slate-50">
                         <td class="{{ $cell }} text-slate-600">{{ $charge->received_at?->format('M j, g:i A') }}</td>
                         <td class="px-5 py-3 text-center">
-                            <a href="{{ route($orderRoute ?? 'orders.show', $charge->order) }}" class="text-sm font-bold text-slate-700 hover:underline">{{ $charge->order->orderNumber() }}</a>
+                            <a href="{{ route($orderRoute ?? ($charge instanceof \App\Models\MassagePayment ? 'massage.orders.show' : 'orders.show'), $charge->order) }}" class="text-sm font-bold text-slate-700 hover:underline">{{ $charge->order->orderNumber() }}</a>
                             <p class="text-xs text-slate-500">{{ $charge->order->slipLocationLabel() }}</p>
                         </td>
                         <td class="{{ $cell }} text-center font-bold text-slate-900" title="{{ $room->type_name }}">{{ $room->label }}</td>
@@ -61,7 +61,7 @@
                     <tr class="transition hover:bg-slate-50">
                         <td class="{{ $cell }} text-slate-600">{{ $charge->received_at?->format('M j, g:i A') }}</td>
                         <td class="px-5 py-3 text-center">
-                            <a href="{{ route($orderRoute ?? 'orders.show', $charge->order) }}" class="text-sm font-bold text-slate-700 hover:underline">{{ $charge->order->orderNumber() }}</a>
+                            <a href="{{ route($orderRoute ?? ($charge instanceof \App\Models\MassagePayment ? 'massage.orders.show' : 'orders.show'), $charge->order) }}" class="text-sm font-bold text-slate-700 hover:underline">{{ $charge->order->orderNumber() }}</a>
                             <p class="text-xs text-slate-500">{{ $charge->order->slipLocationLabel() }}</p>
                         </td>
                         <td colspan="2" class="px-5 py-3 text-center text-sm font-bold text-slate-900">

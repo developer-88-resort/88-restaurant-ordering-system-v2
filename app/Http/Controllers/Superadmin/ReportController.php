@@ -193,6 +193,10 @@ class ReportController extends Controller
         // as one more separately counted section, after the outlets above.
         $separateSections = $separateSections->push($this->buildMassageSection($start, $end));
 
+        // Every room charge of the period, whatever table or department it
+        // came from, as the one figure front desk's postings tally against.
+        $allRoomCharges = $this->buildAllRoomCharges($roomCharges['rows'], $separateSections);
+
         $bestSellers = DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
             ->where('orders.payment_status', PaymentStatus::Paid->value)
@@ -287,6 +291,7 @@ class ReportController extends Controller
             'roomChargesTotal' => $roomCharges['total'],
             'roomChargesCount' => $roomCharges['count'],
             'roomChargesByMode' => $roomCharges['byMode'],
+            'allRoomCharges' => $allRoomCharges,
             'separateSections' => $separateSections,
             'comparison' => $comparison,
             'bestSellers' => $bestSellers,
@@ -507,6 +512,39 @@ class ReportController extends Controller
         return [
             'rows' => $rows,
             'byMode' => $byMode,
+            ...self::roomChargeGroups($rows),
+            'total' => (float) $rows->sum('amount'),
+            'count' => $rows->count(),
+        ];
+    }
+
+    /**
+     * All room charges of the period in one place — the restaurant's main
+     * tables, each separately tallied outlet (Korean-OLDTB, Minibar…) and
+     * Massage — because the front desk posts them all to the guest's folio
+     * and their total is what tallies against the front desk's postings for
+     * the day. Per outlet, then per room with a subtotal each.
+     *
+     * Only regroups what the sections already counted: no new rows, no
+     * change to any section's own totals.
+     *
+     * @param  \Illuminate\Support\Collection<int, OrderPayment>  $mainRows
+     * @param  \Illuminate\Support\Collection<int, array<string, mixed>>  $sections
+     * @return array<string, mixed>
+     */
+    protected function buildAllRoomCharges(\Illuminate\Support\Collection $mainRows, \Illuminate\Support\Collection $sections): array
+    {
+        $outlets = collect([['label' => __('Main tables (IHAWAN)'), 'rows' => $mainRows]])
+            ->concat($sections->map(fn (array $section) => ['label' => $section['label'], 'rows' => $section['roomCharges']]));
+
+        $rows = $outlets->flatMap(fn (array $outlet) => $outlet['rows'])->values();
+
+        return [
+            'byOutlet' => $outlets->map(fn (array $outlet) => (object) [
+                'label' => $outlet['label'],
+                'count' => $outlet['rows']->count(),
+                'total' => (float) $outlet['rows']->sum('amount'),
+            ])->values(),
             ...self::roomChargeGroups($rows),
             'total' => (float) $rows->sum('amount'),
             'count' => $rows->count(),

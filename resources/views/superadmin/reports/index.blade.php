@@ -220,6 +220,61 @@
         </div>
     </div>
 
+    {{-- Every room charge of the period — main tables, each separately
+         tallied outlet and Massage — in one place: front desk posts them all
+         to the guests' folios, so this total (per day, per room) is what
+         tallies against their postings. Regroups the sections below; it adds
+         nothing to any Grand Total. --}}
+    <div class="animate-fade-slide-up mb-6 overflow-hidden rounded-2xl border border-amber-200 bg-white shadow-sm [animation-delay:305ms]">
+        <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
+            <div>
+                <h3 class="text-sm font-bold text-slate-900">{{ __('All Room Charges') }}</h3>
+                <p class="mt-0.5 text-xs text-slate-500">{{ __('Every outlet together — the total to tally against the front desk\'s postings for the period.') }}</p>
+            </div>
+            <div class="flex items-center gap-2">
+                <span class="inline-flex items-center rounded-full bg-slate-50 px-3 py-1.5 text-xs font-bold text-slate-700">
+                    {{ trans_choice(':count room charge|:count room charges', $allRoomCharges['count'], ['count' => $allRoomCharges['count']]) }}
+                </span>
+                <span class="inline-flex items-center rounded-full bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-700">
+                    &#8369;{{ number_format($allRoomCharges['total'], 2) }}
+                </span>
+            </div>
+        </div>
+
+        <div class="border-b border-slate-100 px-5 py-4">
+            <p class="text-xs font-medium text-slate-500">{{ __('By outlet') }}</p>
+            <div class="mt-3 grid grid-cols-2 gap-2 sm:grid-cols-3 lg:grid-cols-5">
+                @foreach ($allRoomCharges['byOutlet'] as $outlet)
+                    <div class="rounded-xl border border-slate-100 bg-[#FCF8F1] px-3 py-2.5 {{ $outlet->count === 0 ? 'opacity-60' : '' }}">
+                        <p class="truncate text-xs font-bold text-slate-600">{{ $outlet->label }}</p>
+                        <p class="mt-0.5 text-base font-semibold text-slate-900">&#8369;{{ number_format($outlet->total, 2) }}</p>
+                        <p class="text-[11px] text-slate-500">{{ trans_choice(':count room charge|:count room charges', $outlet->count, ['count' => $outlet->count]) }}</p>
+                    </div>
+                @endforeach
+                <div class="rounded-xl border border-[#8A3330]/25 bg-slate-50 px-3 py-2.5">
+                    <p class="truncate text-xs font-bold uppercase tracking-[0.06em] text-slate-700">{{ __('All outlets') }}</p>
+                    <p class="mt-0.5 text-base font-semibold text-amber-700">&#8369;{{ number_format($allRoomCharges['total'], 2) }}</p>
+                    <p class="text-[11px] text-slate-500">{{ trans_choice(':count room charge|:count room charges', $allRoomCharges['count'], ['count' => $allRoomCharges['count']]) }}</p>
+                </div>
+            </div>
+        </div>
+
+        @if ($allRoomCharges['count'] > 0)
+            <details class="group">
+                <summary class="cursor-pointer select-none px-5 py-3 text-xs font-semibold text-[#8A3330] hover:bg-slate-50">
+                    {{ __('Show every room charge, per room') }}
+                </summary>
+                @include('superadmin.reports.partials.room-charges-table', [
+                    'byRoom' => $allRoomCharges['byRoom'],
+                    'legacy' => $allRoomCharges['legacyRoomCharges'],
+                    'legacyTotal' => $allRoomCharges['legacyRoomChargesTotal'],
+                    'total' => $allRoomCharges['total'],
+                    'count' => $allRoomCharges['count'],
+                ])
+            </details>
+        @endif
+    </div>
+
     {{-- Room charges, on their own. Not money in the drawer: each of these
          bills went onto a guest's room and is collected at the front desk,
          so they stay out of the Grand Total above and are counted here,
@@ -233,7 +288,7 @@
                     </svg>
                 </span>
                 <div>
-                    <h3 class="text-sm font-bold text-slate-900">{{ __('Room Charges') }}</h3>
+                    <h3 class="text-sm font-bold text-slate-900">{{ __('Room Charges — Main tables (IHAWAN)') }}</h3>
                     <p class="mt-0.5 text-xs text-slate-500">{{ __('Bills charged to a guest room, to be settled at the front desk.') }}</p>
                 </div>
             </div>
