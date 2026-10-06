@@ -47,4 +47,16 @@ enum PaymentMethod: string
     {
         return array_values(array_filter(self::cases(), fn (self $method) => $method !== self::RoomCharge));
     }
+
+    /**
+     * What a cashier can pick for a new payment. "Other" is no longer
+     * offered — every payment names its real method — but stays a case so
+     * the payments already recorded as Other keep reading and reporting.
+     *
+     * @return array<int, self>
+     */
+    public static function selectable(): array
+    {
+        return array_values(array_filter(self::cases(), fn (self $method) => $method !== self::Other));
+    }
 }

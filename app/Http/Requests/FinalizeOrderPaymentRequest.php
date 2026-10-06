@@ -23,7 +23,7 @@ class FinalizeOrderPaymentRequest extends FormRequest
         return [
             // Legacy single-payment shape — still accepted; required only
             // when the new payments[] array isn't supplied.
-            'payment_method' => ['required_without:payments', 'nullable', Rule::enum(PaymentMethod::class)],
+            'payment_method' => ['required_without:payments', 'nullable', Rule::enum(PaymentMethod::class)->except([PaymentMethod::Other])],
             'payment_reference' => ['exclude_with:payments', 'required_unless:payment_method,cash', 'nullable', 'string', 'max:100'],
             'amount_received' => ['required_without:payments', 'nullable', 'numeric', 'min:0'],
 
@@ -33,7 +33,7 @@ class FinalizeOrderPaymentRequest extends FormRequest
             // SECURITY: no field for a full card number or CVV exists at
             // all — only masked last-four/terminal-slip details.
             'payments' => ['nullable', 'array', 'min:1'],
-            'payments.*.method' => ['required', Rule::enum(PaymentMethod::class)],
+            'payments.*.method' => ['required', Rule::enum(PaymentMethod::class)->except([PaymentMethod::Other])],
             // min:0 (not 0.01) so a fully-discounted zero-balance bill can
             // still be closed with a single zero cash entry.
             'payments.*.amount' => ['required', 'numeric', 'min:0'],

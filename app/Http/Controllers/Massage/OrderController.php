@@ -184,7 +184,7 @@ class OrderController extends Controller
     {
         $request->validate([
             'payments' => ['required', 'array', 'min:1'],
-            'payments.*.method' => ['required', Rule::enum(PaymentMethod::class)],
+            'payments.*.method' => ['required', Rule::enum(PaymentMethod::class)->except([PaymentMethod::Other])],
             'payments.*.amount' => ['required', 'numeric', 'min:0'],
             'payments.*.tendered_amount' => ['nullable', 'numeric', 'min:0'],
             'payments.*.card_brand' => ['nullable', Rule::enum(CardBrand::class)],
@@ -247,7 +247,7 @@ class OrderController extends Controller
             'isStaff' => false,
             'rules' => [],
             'orderItems' => [],
-            'methods' => collect(PaymentMethod::cases())->map(fn ($method) => [
+            'methods' => collect(PaymentMethod::selectable())->map(fn ($method) => [
                 'value' => $method->value,
                 'label' => $method->label(),
                 'requiresReference' => $method->requiresReference(),

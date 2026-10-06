@@ -354,6 +354,8 @@ class ReportController extends Controller
                     'total_amount' => (float) $rows->sum('amount'),
                 ];
             })
+            // "Other" only when older massage payments used it.
+            ->reject(fn ($row) => $row->payment_method === PaymentMethod::Other->value && $row->entry_count === 0)
             ->sortByDesc('total_amount')
             ->values();
 
@@ -438,7 +440,9 @@ class ReportController extends Controller
         // Every collected method gets a line, even at ₱0, so a method nobody
         // used this period reads as zero rather than missing. Methods with
         // money come first, biggest first; the rest follow in checkout order.
-        $unused = collect(PaymentMethod::cases())
+        // "Other" is no longer offered at checkout, so it only shows when
+        // older payments in the period were recorded that way.
+        $unused = collect(PaymentMethod::selectable())
             ->reject(fn (PaymentMethod $method) => $method === PaymentMethod::RoomCharge)
             ->reject(fn (PaymentMethod $method) => $rows->contains('payment_method', $method->value))
             ->map(fn (PaymentMethod $method) => (object) [

@@ -73,7 +73,7 @@
             ->filter(fn ($item) => ! $item->isFullyCancelled())
             ->map(fn ($item) => ['id' => $item->id, 'name' => $item->item_name, 'amount' => (float) $item->lineTotalNet()])
             ->values(),
-        'methods' => collect(\App\Enums\PaymentMethod::cases())->map(fn ($method) => [
+        'methods' => collect(\App\Enums\PaymentMethod::selectable())->map(fn ($method) => [
             'value' => $method->value,
             'label' => $method->label(),
             'requiresReference' => $method->requiresReference(),
