@@ -22,20 +22,25 @@
     $initialSelections = $paidSnapshot
         ? $paidSnapshot->discounts
             ->filter(fn ($line) => $discountRules->contains('id', $line->discount_rule_id))
-            ->mapWithKeys(function ($line) use ($discountRules) {
-                $rule = $discountRules->firstWhere('id', $line->discount_rule_id);
+            // One invoice line per person (Senior/PWD/Diplomat), so lines of
+            // the same rule come back as that rule's list of persons.
+            ->groupBy('discount_rule_id')
+            ->map(function ($lines, $ruleId) use ($discountRules) {
+                $rule = $discountRules->firstWhere('id', $ruleId);
+                $first = $lines->first();
 
-                return [$line->discount_rule_id => [
-                    'enteredValue' => $rule->is_custom_value ? (float) $line->entered_value : ($rule->value !== null ? (float) $rule->value : null),
-                    'qualifiedName' => $line->qualified_name ?? '',
-                    'idNumber' => $line->id_number ?? '',
-                    'reason' => $line->reason ?? '',
-                    'eligMode' => 'amount',
-                    'itemIds' => [],
-                    'eligibleAmount' => $line->eligible_amount !== null ? (float) $line->eligible_amount : '',
-                    'totalPersons' => $line->total_persons ?? '',
-                    'qualifiedPersons' => $line->qualified_persons ?? 1,
-                ]];
+                return [
+                    'enteredValue' => $rule->is_custom_value ? (float) $first->entered_value : ($rule->value !== null ? (float) $rule->value : null),
+                    'reason' => $first->reason ?? '',
+                    'totalPersons' => $first->total_persons ?? '',
+                    'persons' => $lines->map(fn ($line) => [
+                        'qualifiedName' => $line->qualified_name ?? '',
+                        'idNumber' => $line->id_number ?? '',
+                        'eligMode' => 'amount',
+                        'itemIds' => [],
+                        'eligibleAmount' => $line->eligible_amount !== null ? (float) $line->eligible_amount : '',
+                    ])->values()->all(),
+                ];
             })
         : collect();
 
@@ -157,16 +162,6 @@
                                         </div>
                                     </template>
 
-                                    <template x-if="rule.requiresId">
-                                        <div class="grid grid-cols-1 gap-2">
-                                            <input type="text" x-model="selections[rule.id].qualifiedName" required placeholder="{{ __('Qualified Customer Name') }}"
-                                                   class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
-                                            <input type="text" x-model="selections[rule.id].idNumber" required
-                                                   :placeholder="rule.statutory === 'diplomat' ? '{{ __('Diplomatic ID / Passport No.') }}' : '{{ __('ID Number (SC/PWD ID)') }}'"
-                                                   class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
-                                        </div>
-                                    </template>
-
                                     {{-- Offered on every hand-keyed discount, demanded only where
                                          the rule says so. Custom Amount asks for no reason, but a
                                          cashier writing down why ₱500 came off the bill is worth
@@ -177,57 +172,87 @@
                                                class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
                                     </template>
 
-                                    {{-- Headcount share (Diplomat): bill ÷ persons × how many qualify. --}}
+                                    {{-- Headcount share (Diplomat): the bill ÷ persons in the group is
+                                         one diplomat's share; every diplomat added below takes one. --}}
                                     <template x-if="rule.scope === 'per_person'">
                                         <div class="space-y-1.5">
-                                            <div class="grid grid-cols-2 gap-2">
-                                                <div>
-                                                    <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{{ __('Persons in group') }}</label>
-                                                    <input type="number" min="1" step="1" x-model="selections[rule.id].totalPersons" required
-                                                           class="mt-0.5 min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
-                                                </div>
-                                                <div>
-                                                    <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{{ __('Qualified persons') }}</label>
-                                                    <input type="number" min="1" step="1" :max="selections[rule.id].totalPersons || null" x-model="selections[rule.id].qualifiedPersons" required
-                                                           class="mt-0.5 min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
-                                                </div>
+                                            <div>
+                                                <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{{ __('Persons in group') }}</label>
+                                                <input type="number" min="1" step="1" x-model="selections[rule.id].totalPersons" required
+                                                       class="mt-0.5 min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
                                             </div>
                                             <p class="text-[11px] text-gray-500 tabular-nums"
-                                               x-text="'₱' + orderTotal.toFixed(2) + ' ÷ ' + (selections[rule.id].totalPersons || '?') + ' × ' + (selections[rule.id].qualifiedPersons || '?') + ' = ₱' + perPersonShare(rule).toFixed(2) + ' {{ __('eligible') }}'"></p>
+                                               x-text="'₱' + orderTotal.toFixed(2) + ' ÷ ' + (selections[rule.id].totalPersons || '?') + ' = ₱' + perPersonShare(rule).toFixed(2) + ' {{ __('per diplomat') }} × ' + selections[rule.id].persons.length + ' = ₱' + (perPersonShare(rule) * selections[rule.id].persons.length).toFixed(2) + ' {{ __('VAT-exempt') }}'"></p>
+                                            <p x-show="tooManyPersons(rule)" x-cloak class="text-[11px] font-semibold text-red-600">{{ __('More diplomats than persons in the group.') }}</p>
                                         </div>
                                     </template>
 
-                                    <template x-if="rule.scope === 'eligible_items'">
-                                        <div class="space-y-1.5">
-                                            <div class="flex gap-4 text-xs text-gray-600">
-                                                <label class="inline-flex items-center gap-1.5">
-                                                    <input type="radio" value="items" x-model="selections[rule.id].eligMode" class="text-[#8A3330] focus:ring-[#8A3330]">
-                                                    {{ __('Select eligible items') }}
-                                                </label>
-                                                <label class="inline-flex items-center gap-1.5">
-                                                    <input type="radio" value="amount" x-model="selections[rule.id].eligMode" class="text-[#8A3330] focus:ring-[#8A3330]">
-                                                    {{ __('Enter eligible amount') }}
-                                                </label>
-                                            </div>
-                                            <template x-if="selections[rule.id].eligMode === 'items'">
-                                                <div class="space-y-1 max-h-32 overflow-y-auto">
-                                                    <template x-for="orderItem in orderItems" :key="orderItem.id">
-                                                        <label class="flex items-center justify-between gap-2 text-xs text-gray-600 py-0.5">
-                                                            <span class="inline-flex items-center gap-1.5 min-w-0">
-                                                                <input type="checkbox" :value="orderItem.id" x-model.number="selections[rule.id].itemIds" class="rounded text-[#8A3330] focus:ring-[#8A3330]">
-                                                                <span class="truncate" x-text="orderItem.name"></span>
-                                                            </span>
-                                                            <span class="shrink-0" x-text="'₱' + orderItem.amount.toFixed(2)"></span>
+                                    {{-- One block per person: name + ID, and — for Senior/PWD — the
+                                         food that is theirs. A rule without a person (none today)
+                                         keeps a single block for its eligibility. --}}
+                                    <template x-for="(person, pIndex) in (rule.requiresId ? selections[rule.id].persons : selections[rule.id].persons.slice(0, 1))" :key="pIndex">
+                                        <div class="space-y-2" :class="rule.requiresId ? 'rounded-lg border border-slate-200 bg-white p-2.5' : ''">
+                                            <template x-if="rule.requiresId">
+                                                <div class="flex items-center justify-between gap-2">
+                                                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-500"
+                                                       x-text="(rule.statutory === 'diplomat' ? '{{ __('Diplomat') }}' : (rule.statutory === 'pwd' ? '{{ __('PWD') }}' : '{{ __('Senior') }}')) + ' ' + (pIndex + 1)"></p>
+                                                    <button type="button" @click="removePerson(rule, pIndex)" x-show="selections[rule.id].persons.length > 1"
+                                                            class="text-[11px] font-medium text-red-600 hover:underline">{{ __('Remove') }}</button>
+                                                </div>
+                                            </template>
+                                            <template x-if="rule.requiresId">
+                                                <div class="grid grid-cols-1 gap-2">
+                                                    <input type="text" x-model="person.qualifiedName" required placeholder="{{ __('Qualified Customer Name') }}"
+                                                           class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
+                                                    <input type="text" x-model="person.idNumber" required
+                                                           :placeholder="rule.statutory === 'diplomat' ? '{{ __('Diplomatic ID / Passport No.') }}' : '{{ __('ID Number (SC/PWD ID)') }}'"
+                                                           class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
+                                                </div>
+                                            </template>
+
+                                            <template x-if="rule.scope === 'eligible_items'">
+                                                <div class="space-y-1.5">
+                                                    <div class="flex gap-4 text-xs text-gray-600">
+                                                        <label class="inline-flex items-center gap-1.5">
+                                                            <input type="radio" value="items" x-model="person.eligMode" class="text-[#8A3330] focus:ring-[#8A3330]">
+                                                            {{ __('Select eligible items') }}
                                                         </label>
+                                                        <label class="inline-flex items-center gap-1.5">
+                                                            <input type="radio" value="amount" x-model="person.eligMode" class="text-[#8A3330] focus:ring-[#8A3330]">
+                                                            {{ __('Enter eligible amount') }}
+                                                        </label>
+                                                    </div>
+                                                    <template x-if="person.eligMode === 'items'">
+                                                        <div class="space-y-1 max-h-32 overflow-y-auto">
+                                                            <template x-for="orderItem in orderItems" :key="orderItem.id">
+                                                                <label class="flex items-center justify-between gap-2 text-xs py-0.5"
+                                                                       :class="itemClaimedElsewhere(orderItem.id, rule, pIndex) ? 'text-gray-300' : 'text-gray-600'">
+                                                                    <span class="inline-flex items-center gap-1.5 min-w-0">
+                                                                        <input type="checkbox" :value="orderItem.id" x-model.number="person.itemIds"
+                                                                               :disabled="itemClaimedElsewhere(orderItem.id, rule, pIndex)"
+                                                                               class="rounded text-[#8A3330] focus:ring-[#8A3330] disabled:opacity-40">
+                                                                        <span class="truncate" x-text="orderItem.name"></span>
+                                                                        <span x-show="itemClaimedElsewhere(orderItem.id, rule, pIndex)" class="shrink-0 text-[10px]">{{ __('(another person)') }}</span>
+                                                                    </span>
+                                                                    <span class="shrink-0" x-text="'₱' + orderItem.amount.toFixed(2)"></span>
+                                                                </label>
+                                                            </template>
+                                                        </div>
+                                                    </template>
+                                                    <template x-if="person.eligMode === 'amount'">
+                                                        <input type="number" step="0.01" min="0" :max="orderTotal" x-model="person.eligibleAmount"
+                                                               placeholder="{{ __('Eligible Amount') }}"
+                                                               class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
                                                     </template>
                                                 </div>
                                             </template>
-                                            <template x-if="selections[rule.id].eligMode === 'amount'">
-                                                <input type="number" step="0.01" min="0" :max="orderTotal" x-model="selections[rule.id].eligibleAmount"
-                                                       placeholder="{{ __('Eligible Amount') }}"
-                                                       class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
-                                            </template>
                                         </div>
+                                    </template>
+
+                                    <template x-if="rule.requiresId">
+                                        <button type="button" @click="addPerson(rule)"
+                                                class="text-xs font-semibold text-[#8A3330] hover:underline"
+                                                x-text="'+ ' + (rule.statutory === 'diplomat' ? '{{ __('Add another diplomat') }}' : (rule.statutory === 'pwd' ? '{{ __('Add another PWD') }}' : '{{ __('Add another senior citizen') }}'))"></button>
                                     </template>
                                 </div>
                             </template>
@@ -272,7 +297,7 @@
                         </div>
                         <template x-if="line.eligibleGross !== undefined && line.eligibleGross !== null">
                             <p class="text-[11px] text-gray-400 mt-0.5"
-                               x-text="(line.personsNote ? '{{ __('Persons') }} ' + line.personsNote : (line.eligibleNames && line.eligibleNames.length ? '{{ __('Eligible items') }}: ' + line.eligibleNames.join(', ') : '{{ __('Eligible amount') }}')) + ' — ₱' + line.eligibleGross.toFixed(2)"></p>
+                               x-text="(line.who ? line.who + ' · ' : '') + (line.personsNote ? '{{ __('Persons') }} ' + line.personsNote : (line.eligibleNames && line.eligibleNames.length ? '{{ __('Eligible items') }}: ' + line.eligibleNames.join(', ') : '{{ __('Eligible amount') }}')) + ' — ₱' + line.eligibleGross.toFixed(2)"></p>
                         </template>
                     </div>
                 </template>
@@ -328,21 +353,21 @@
             </div>
             @endif
 
-            {{-- Hidden inputs: the discounts[] / payments[] arrays --}}
-            <template x-for="(rule, rIndex) in selectedRules" :key="'d' + rule.id">
+            {{-- Hidden inputs: the discounts[] / payments[] arrays — one discounts[]
+                 row per person on a Senior/PWD/Diplomat discount. --}}
+            <template x-for="(row, rIndex) in discountRows" :key="'d' + row.rule.id + '-' + row.pIndex">
                 <span>
-                    <input type="hidden" :name="'discounts[' + rIndex + '][rule_id]'" :value="rule.id">
-                    <input type="hidden" :name="'discounts[' + rIndex + '][entered_value]'" :value="rule.isCustom ? selections[rule.id].enteredValue : ''">
-                    <input type="hidden" :name="'discounts[' + rIndex + '][qualified_name]'" :value="selections[rule.id].qualifiedName">
-                    <input type="hidden" :name="'discounts[' + rIndex + '][id_number]'" :value="selections[rule.id].idNumber">
-                    <input type="hidden" :name="'discounts[' + rIndex + '][reason]'" :value="selections[rule.id].reason">
-                    <input type="hidden" :name="'discounts[' + rIndex + '][total_persons]'" :value="rule.scope === 'per_person' ? selections[rule.id].totalPersons : ''">
-                    <input type="hidden" :name="'discounts[' + rIndex + '][qualified_persons]'" :value="rule.scope === 'per_person' ? selections[rule.id].qualifiedPersons : ''">
+                    <input type="hidden" :name="'discounts[' + rIndex + '][rule_id]'" :value="row.rule.id">
+                    <input type="hidden" :name="'discounts[' + rIndex + '][entered_value]'" :value="row.rule.isCustom ? row.sel.enteredValue : ''">
+                    <input type="hidden" :name="'discounts[' + rIndex + '][qualified_name]'" :value="row.rule.requiresId ? row.person.qualifiedName : ''">
+                    <input type="hidden" :name="'discounts[' + rIndex + '][id_number]'" :value="row.rule.requiresId ? row.person.idNumber : ''">
+                    <input type="hidden" :name="'discounts[' + rIndex + '][reason]'" :value="row.sel.reason">
+                    <input type="hidden" :name="'discounts[' + rIndex + '][total_persons]'" :value="row.rule.scope === 'per_person' ? row.sel.totalPersons : ''">
                     <input type="hidden" :name="'discounts[' + rIndex + '][eligible_amount]'"
-                           :value="rule.scope === 'eligible_items' && selections[rule.id].eligMode === 'amount' ? selections[rule.id].eligibleAmount : ''">
-                    <template x-if="rule.scope === 'eligible_items' && selections[rule.id].eligMode === 'items'">
+                           :value="row.rule.scope === 'eligible_items' && row.person.eligMode === 'amount' ? row.person.eligibleAmount : ''">
+                    <template x-if="row.rule.scope === 'eligible_items' && row.person.eligMode === 'items'">
                         <span>
-                            <template x-for="itemId in selections[rule.id].itemIds" :key="itemId">
+                            <template x-for="itemId in row.person.itemIds" :key="itemId">
                                 <input type="hidden" :name="'discounts[' + rIndex + '][item_ids][]'" :value="itemId">
                             </template>
                         </span>

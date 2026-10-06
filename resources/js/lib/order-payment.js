@@ -62,6 +62,14 @@ export function orderPayment(config) {
         buyerAddress: '',
         payments: [emptyPaymentRow()],
 
+        // A discount that names a person (Senior, PWD, Diplomat) can be
+        // claimed by several people on one bill — each with their own name,
+        // ID and, for Senior/PWD, their own food. Every person becomes one
+        // discounts[] row and one line on the invoice.
+        newPerson() {
+            return { qualifiedName: '', idNumber: '', eligMode: 'items', itemIds: [], eligibleAmount: '' };
+        },
+
         toggleRule(rule) {
             if (this.selections[rule.id]) {
                 delete this.selections[rule.id];
@@ -70,31 +78,62 @@ export function orderPayment(config) {
             if (this.isDisabled(rule)) return;
             this.selections[rule.id] = {
                 enteredValue: rule.isCustom ? '' : rule.value,
-                qualifiedName: '',
-                idNumber: '',
                 reason: '',
-                eligMode: 'items',
-                itemIds: [],
-                eligibleAmount: '',
                 // 'per_person' rules (Diplomat): the group's headcount starts
                 // at the order's pax when one was recorded.
                 totalPersons: config.orderPax || '',
-                qualifiedPersons: 1,
+                persons: [this.newPerson()],
             };
         },
 
-        // Mirrors CheckoutDiscountResolver::shareOf — bill ÷ persons ×
-        // qualifying persons, rounded to the centavo.
+        addPerson(rule) {
+            this.selections[rule.id].persons.push(this.newPerson());
+        },
+
+        removePerson(rule, pIndex) {
+            const persons = this.selections[rule.id].persons;
+            persons.splice(pIndex, 1);
+            if (persons.length === 0) delete this.selections[rule.id];
+        },
+
+        // One diner's equal share of the bill (Diplomat) — mirrors
+        // CheckoutDiscountResolver::shareOf, rounded to the centavo.
         perPersonShare(rule) {
+            const persons = parseInt(this.selections[rule.id]?.totalPersons, 10) || 0;
+            if (persons < 1) return 0;
+            return Math.round((this.orderTotal / persons) * 100) / 100;
+        },
+
+        // More diplomats keyed than diners in the group — the server refuses it.
+        tooManyPersons(rule) {
             const sel = this.selections[rule.id];
-            const persons = parseInt(sel?.totalPersons, 10) || 0;
-            const qualified = parseInt(sel?.qualifiedPersons, 10) || 0;
-            if (persons < 1 || qualified < 1) return 0;
-            return Math.round((this.orderTotal * Math.min(qualified, persons) / persons) * 100) / 100;
+            if (!sel || rule.scope !== 'per_person') return false;
+            const persons = parseInt(sel.totalPersons, 10) || 0;
+            return persons > 0 && sel.persons.length > persons;
+        },
+
+        // An item already covered by another Senior/PWD on this bill can not
+        // be claimed twice — it would take the VAT off the same food twice.
+        itemClaimedElsewhere(itemId, rule, pIndex) {
+            return this.discountRows.some((row) => row.rule.statutory
+                && row.rule.scope === 'eligible_items'
+                && !(row.rule.id === rule.id && row.pIndex === pIndex)
+                && row.person.eligMode === 'items'
+                && row.person.itemIds.includes(itemId));
         },
 
         get selectedRules() {
             return this.rules.filter((r) => this.selections[r.id]).sort((a, b) => a.priority - b.priority);
+        },
+
+        // Every discounts[] row to send: one per person on a person rule,
+        // one for any other rule.
+        get discountRows() {
+            return this.selectedRules.flatMap((rule) => {
+                const sel = this.selections[rule.id];
+                const persons = rule.requiresId ? sel.persons : sel.persons.slice(0, 1);
+                return persons.map((person, pIndex) => ({ rule, sel, person, pIndex }));
+            });
         },
 
         get anySelectedExclusive() {
@@ -119,50 +158,37 @@ export function orderPayment(config) {
                 || (this.selectedRules.length > 1 && this.anySelectedExclusive);
         },
 
-        eligibleBase(rule) {
-            const sel = this.selections[rule.id];
-            if (!sel) return 0;
+        eligibleBase(rule, person) {
             if (rule.scope === 'per_person') return this.perPersonShare(rule);
             if (rule.scope === 'eligible_items') {
-                if (sel.eligMode === 'amount') return Math.min(Number(sel.eligibleAmount) || 0, this.orderTotal);
-                return this.orderItems.filter((i) => sel.itemIds.includes(i.id)).reduce((sum, i) => sum + i.amount, 0);
+                if (person.eligMode === 'amount') return Math.min(Number(person.eligibleAmount) || 0, this.orderTotal);
+                return this.orderItems.filter((i) => person.itemIds.includes(i.id)).reduce((sum, i) => sum + i.amount, 0);
             }
             return null;
         },
 
-        // Which items (or typed amount) a scoped rule covers, and their
-        // gross total — so the preview shows what's in scope, not just the
-        // resulting discount number.
-        eligibleScopeInfo(rule) {
-            const sel = this.selections[rule.id];
-            if (sel && rule.scope === 'per_person') {
-                const persons = parseInt(sel.totalPersons, 10) || 0;
-                const qualified = parseInt(sel.qualifiedPersons, 10) || 0;
-                return {
-                    eligibleNames: null,
-                    eligibleGross: this.perPersonShare(rule),
-                    personsNote: persons > 0 && qualified > 0 ? `${qualified} / ${persons}` : null,
-                };
+        // Who and what a line covers — so the preview shows the person and
+        // the food in scope, not just the resulting number.
+        eligibleScopeInfo(rule, person) {
+            const who = rule.requiresId ? (person.qualifiedName || null) : null;
+            if (rule.scope === 'per_person') {
+                const persons = parseInt(this.selections[rule.id].totalPersons, 10) || 0;
+                return { who, eligibleNames: null, eligibleGross: this.perPersonShare(rule), personsNote: persons > 0 ? `1 / ${persons}` : null };
             }
-            if (!sel || rule.scope !== 'eligible_items') {
-                return { eligibleNames: null, eligibleGross: null };
+            if (rule.scope !== 'eligible_items') return { who, eligibleNames: null, eligibleGross: null };
+            if (person.eligMode === 'amount') {
+                return { who, eligibleNames: null, eligibleGross: Math.min(Number(person.eligibleAmount) || 0, this.orderTotal) };
             }
-            if (sel.eligMode === 'amount') {
-                return { eligibleNames: null, eligibleGross: Math.min(Number(sel.eligibleAmount) || 0, this.orderTotal) };
-            }
-            const covered = this.orderItems.filter((i) => sel.itemIds.includes(i.id));
-            return {
-                eligibleNames: covered.map((i) => i.name),
-                eligibleGross: covered.reduce((sum, i) => sum + i.amount, 0),
-            };
+            const covered = this.orderItems.filter((i) => person.itemIds.includes(i.id));
+            return { who, eligibleNames: covered.map((i) => i.name), eligibleGross: covered.reduce((sum, i) => sum + i.amount, 0) };
         },
 
         get discountPreview() {
             const lines = [];
             let statutoryEligible = 0;
             let statutoryDue = 0;
-            for (const rule of this.selectedRules.filter((r) => r.statutory)) {
-                const base = this.eligibleBase(rule) ?? this.orderTotal;
+            for (const { rule, sel, person } of this.discountRows.filter((row) => row.rule.statutory)) {
+                const base = this.eligibleBase(rule, person) ?? this.orderTotal;
                 statutoryEligible += base;
                 // Senior/PWD: VAT is stripped from the eligible base BEFORE
                 // the 20% applies (RA 9994 / RA 10754) — net is the taxable
@@ -172,7 +198,7 @@ export function orderPayment(config) {
                 // silently; the total itself is unchanged either way.
                 const net = this.isVat ? base / (1 + this.taxRate / 100) : base;
                 const vatExemption = this.isVat ? base - net : 0;
-                const pct = Number(this.selections[rule.id].enteredValue ?? rule.value ?? 20);
+                const pct = Number(sel.enteredValue ?? rule.value ?? 20);
                 let disc = net * pct / 100;
                 if (rule.maxDiscount !== null) disc = Math.min(disc, rule.maxDiscount);
                 statutoryDue += net - disc;
@@ -181,7 +207,7 @@ export function orderPayment(config) {
                     // VAT-exempt only (Diplomat): the exemption IS the whole
                     // effect, so it carries the rule's name and scope instead
                     // of a "−₱0.00" discount line beside it.
-                    lines.push({ kind: 'vatExemption', amount: vatExemption, ruleName: rule.name, ...this.eligibleScopeInfo(rule) });
+                    lines.push({ kind: 'vatExemption', amount: vatExemption, ruleName: rule.name, ...this.eligibleScopeInfo(rule, person) });
                     continue;
                 }
                 if (vatExemption > 0.004) {
@@ -193,14 +219,14 @@ export function orderPayment(config) {
                     amount: disc,
                     pct,
                     basisNet: this.isVat ? net : null,
-                    ...this.eligibleScopeInfo(rule),
+                    ...this.eligibleScopeInfo(rule, person),
                 });
             }
             let runningDue = Math.max(0, this.orderTotal - statutoryEligible);
-            for (const rule of this.selectedRules.filter((r) => !r.statutory && r.mode === 'percent')) {
-                const explicitBase = this.eligibleBase(rule);
+            for (const { rule, sel, person } of this.discountRows.filter((row) => !row.rule.statutory && row.rule.mode === 'percent')) {
+                const explicitBase = this.eligibleBase(rule, person);
                 const base = Math.min(explicitBase ?? runningDue, runningDue);
-                const pct = Number(this.selections[rule.id].enteredValue ?? rule.value ?? 0);
+                const pct = Number(sel.enteredValue ?? rule.value ?? 0);
                 let disc = base * pct / 100;
                 if (rule.maxDiscount !== null) disc = Math.min(disc, rule.maxDiscount);
                 disc = Math.min(disc, runningDue);
@@ -211,11 +237,11 @@ export function orderPayment(config) {
                     amount: disc,
                     pct,
                     basisNet: null,
-                    ...this.eligibleScopeInfo(rule),
+                    ...this.eligibleScopeInfo(rule, person),
                 });
             }
-            for (const rule of this.selectedRules.filter((r) => !r.statutory && r.mode === 'fixed')) {
-                let disc = Number(this.selections[rule.id].enteredValue ?? rule.value ?? 0);
+            for (const { rule, sel, person } of this.discountRows.filter((row) => !row.rule.statutory && row.rule.mode === 'fixed')) {
+                let disc = Number(sel.enteredValue ?? rule.value ?? 0);
                 if (rule.maxDiscount !== null) disc = Math.min(disc, rule.maxDiscount);
                 disc = Math.min(disc, runningDue);
                 runningDue -= disc;
@@ -225,7 +251,7 @@ export function orderPayment(config) {
                     amount: disc,
                     pct: null,
                     basisNet: null,
-                    ...this.eligibleScopeInfo(rule),
+                    ...this.eligibleScopeInfo(rule, person),
                 });
             }
             const serviceCharge = (this.serviceChargeEnabled && this.serviceChargePercent > 0)

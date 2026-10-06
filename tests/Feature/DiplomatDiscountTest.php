@@ -85,7 +85,34 @@ class DiplomatDiscountTest extends TestCase
         // 2 × ₱1,000 → ₱1,785.71 without VAT, + ₱3,000 for the rest.
         $this->pay($order, totalPersons: 5, qualifiedPersons: 2, due: '4785.71')->assertSessionHasNoErrors();
 
+        $snapshot = $order->fresh()->currentInvoiceSnapshot;
+        $this->assertSame('4785.71', $snapshot->total_amount_due);
+        // Two diplomats, two invoice lines, each with their own ID.
+        $this->assertSame(['DPL-1', 'DPL-2'], $snapshot->discounts->pluck('id_number')->sort()->values()->all());
+        $this->assertSame(['1000.00', '1000.00'], $snapshot->discounts->pluck('eligible_amount')->all());
+    }
+
+    public function test_an_older_form_sending_one_row_with_a_count_still_works(): void
+    {
+        $order = $this->makeOrder('5000.00');
+
+        $this->actingAs($this->staff)->patch("/orders/{$order->id}/mark-as-paid", [
+            'discounts' => [['rule_id' => $this->diplomat->id, 'qualified_name' => 'Amb. Test', 'id_number' => 'DPL-1', 'total_persons' => 5, 'qualified_persons' => 2]],
+            'payments' => [['method' => 'cash', 'amount' => '4785.71']],
+        ])->assertSessionHasNoErrors();
+
         $this->assertSame('4785.71', $order->fresh()->currentInvoiceSnapshot->total_amount_due);
+    }
+
+    public function test_the_same_diplomat_cannot_be_entered_twice(): void
+    {
+        $order = $this->makeOrder('5000.00');
+        $row = ['rule_id' => $this->diplomat->id, 'qualified_name' => 'Amb. Test', 'id_number' => 'DPL-1', 'total_persons' => 5];
+
+        $this->actingAs($this->staff)->patch("/orders/{$order->id}/mark-as-paid", [
+            'discounts' => [$row, $row],
+            'payments' => [['method' => 'cash', 'amount' => '4785.71']],
+        ])->assertSessionHasErrors('discounts');
     }
 
     public function test_an_uneven_split_rounds_the_share_to_the_centavo(): void
@@ -151,16 +178,24 @@ class DiplomatDiscountTest extends TestCase
             ->assertViewHas('slipDiscountRules', fn ($rules) => ! $rules->contains('code', 'diplomat'));
     }
 
+    /**
+     * One discounts[] row per diplomat — each with their own name and ID —
+     * the way the checkout form sends them.
+     */
     private function pay(Order $order, int $totalPersons, int $qualifiedPersons, string $due)
     {
-        return $this->actingAs($this->staff)->patch("/orders/{$order->id}/mark-as-paid", [
-            'discounts' => [[
+        $rows = [];
+        for ($i = 1; $i <= $qualifiedPersons; $i++) {
+            $rows[] = [
                 'rule_id' => $this->diplomat->id,
-                'qualified_name' => 'Amb. Test',
-                'id_number' => 'DPL-1',
+                'qualified_name' => $i === 1 ? 'Amb. Test' : "Amb. Test {$i}",
+                'id_number' => "DPL-{$i}",
                 'total_persons' => $totalPersons,
-                'qualified_persons' => $qualifiedPersons,
-            ]],
+            ];
+        }
+
+        return $this->actingAs($this->staff)->patch("/orders/{$order->id}/mark-as-paid", [
+            'discounts' => $rows,
             'payments' => [['method' => 'cash', 'amount' => $due]],
         ]);
     }
