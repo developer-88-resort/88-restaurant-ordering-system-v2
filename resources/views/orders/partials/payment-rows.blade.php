@@ -90,7 +90,7 @@
 
                                     <div>
                                         <input type="text" x-model="row.guestName" @input="row.guestSuggested = false" maxlength="100"
-                                               placeholder="{{ __('Guest name (optional)') }}"
+                                               placeholder="{{ __('Guest name / Room/Locker/Kubo Charge (optional)') }}"
                                                class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
                                         <p x-show="row.guestSuggested" x-cloak class="mt-0.5 text-[10px] text-gray-400">{{ __('Last name used on this room in the past 24 hours — change it if someone else is signing.') }}</p>
                                     </div>
@@ -155,7 +155,7 @@
 
                                     <div>
                                         <input type="text" x-model="row.guestName" @input="row.guestSuggested = false" maxlength="100"
-                                               placeholder="{{ __('Guest name (optional)') }}"
+                                               placeholder="{{ __('Guest name/ Room/Locker/Kubo Charge (optional)') }}"
                                                class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
                                         <p x-show="row.guestSuggested" x-cloak class="mt-0.5 text-[10px] text-gray-400">{{ __('Last name used on this number in the past 24 hours — change it if someone else is signing.') }}</p>
                                     </div>
