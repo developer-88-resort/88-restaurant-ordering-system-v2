@@ -68,6 +68,13 @@ class ReportController extends Controller
      */
     public const BREAKFAST_MENU_CATEGORIES = ['BREAKFAST'];
 
+    /**
+     * Breakfast is tallied apart from this moment on (by when the payment was
+     * taken). Days before it were tallied with breakfast inside its table's
+     * section and keep that.
+     */
+    public const BREAKFAST_FROM = '2026-10-08 00:00:00';
+
     public function index(Request $request): View
     {
         return view('superadmin.reports.index', $this->buildReportData($request));
@@ -363,7 +370,7 @@ class ReportController extends Controller
      */
     protected static function breakfastMatch(): \Closure
     {
-        return fn ($query) => $query->whereExists(fn ($items) => $items
+        return fn ($query) => $query->where('order_payments.received_at', '>=', Carbon::parse(self::BREAKFAST_FROM))->whereExists(fn ($items) => $items
             ->select(DB::raw(1))
             ->from('order_items')
             ->join('menu_items', 'menu_items.id', '=', 'order_items.menu_item_id')
@@ -395,7 +402,8 @@ class ReportController extends Controller
             ->whereNull('merged_into_order_id')
             ->whereHas('payments', fn ($query) => $query
                 ->where('status', OrderPaymentStatus::Recorded->value)
-                ->whereBetween('received_at', [$start, $end]))
+                ->whereBetween('received_at', [$start, $end])
+                ->where('received_at', '>=', Carbon::parse(self::BREAKFAST_FROM)))
             ->whereHas('items', fn ($query) => $query->whereIn('menu_item_id', $breakfastItemIds))
             ->whereHas('items', fn ($query) => $query->where(fn ($query) => $query
                 ->whereNotIn('menu_item_id', $breakfastItemIds)

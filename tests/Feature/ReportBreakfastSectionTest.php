@@ -38,6 +38,9 @@ class ReportBreakfastSectionTest extends TestCase
     {
         parent::setUp();
 
+        // Breakfast is tallied apart from Oct 8 on (ReportController::BREAKFAST_FROM).
+        $this->travelTo(\Carbon\Carbon::parse('2026-10-09 10:00:00'));
+
         $this->admin = User::factory()->create(['role' => UserRole::Admin, 'is_active' => true]);
         $this->area = Area::create(['name' => 'Resto', 'slug' => 'resto', 'sort_order' => 1, 'is_active' => true]);
         Setting::current()->update(['tax_registration_type' => 'non_vat', 'service_charge_enabled' => false]);
@@ -96,6 +99,19 @@ class ReportBreakfastSectionTest extends TestCase
             return $breakfast['grandTotal'] === 400.0 && $breakfast['mixedOrders']->pluck('id')->all() === [$mixed->id];
         });
         $response->assertSee('Breakfast orders that also have other food');
+    }
+
+    public function test_days_before_october_8_keep_breakfast_in_its_tables_section(): void
+    {
+        $this->travelTo(\Carbon\Carbon::parse('2026-10-07 09:00:00'));
+        $koldtb = $this->space('Korean-OLDTB', 'KOLD-R 4');
+        $this->order($koldtb, [$this->breakfast], [['method' => 'cash', 'amount' => '300.00']]);
+
+        $boss = User::factory()->create(['role' => UserRole::Superadmin, 'is_active' => true]);
+        $this->actingAs($boss)->get(route('superadmin.reports.index', ['range' => 'today']))
+            ->assertOk()
+            ->assertViewHas('separateSections', fn ($sections) => $sections->firstWhere('key', 'korean_oldtb')['grandTotal'] === 300.0
+                && $sections->firstWhere('key', 'breakfast')['grandTotal'] === 0.0);
     }
 
     private function space(string $category, string $name): Space
