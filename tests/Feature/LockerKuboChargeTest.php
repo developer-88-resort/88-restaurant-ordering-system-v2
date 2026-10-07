@@ -196,10 +196,10 @@ class LockerKuboChargeTest extends TestCase
             $kubos = $all['kubo_charge'];
 
             return $lockers['total'] === 500.0 && $lockers['count'] === 2
-                && $lockers['byOutlet']->pluck('total', 'label')->all() === ['Main tables (IHAWAN)' => 400.0, 'MINIBAR-MN' => 100.0, 'Massage' => 0.0]
+                && $lockers['byOutlet']->pluck('total', 'label')->all() === ['Main tables (IHAWAN)' => 400.0, 'MINIBAR-MN' => 100.0, 'Breakfast' => 0.0, 'Massage' => 0.0]
                 && $lockers['bySpot']->pluck('label')->all() === ['Locker 12']
                 && $kubos['total'] === 500.0 && $kubos['count'] === 2
-                && $kubos['byOutlet']->pluck('total', 'label')->all() === ['Main tables (IHAWAN)' => 300.0, 'MINIBAR-MN' => 0.0, 'Massage' => 200.0]
+                && $kubos['byOutlet']->pluck('total', 'label')->all() === ['Main tables (IHAWAN)' => 300.0, 'MINIBAR-MN' => 0.0, 'Breakfast' => 0.0, 'Massage' => 200.0]
                 && $kubos['bySpot']->pluck('total', 'label')->all() === ['Kubo 2' => 500.0];
         });
 

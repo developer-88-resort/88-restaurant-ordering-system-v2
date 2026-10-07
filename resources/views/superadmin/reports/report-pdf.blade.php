@@ -239,6 +239,9 @@
     @foreach ($separateSections as $separateSales)
         <h3>{{ $separateSales['label'] }}</h3>
         <p class="empty">{{ $separateSales['description'] ?? __('Sales from the :name tables, counted separately from the tables above.', ['name' => $separateSales['label']]) }}</p>
+        @if (! empty($separateSales['mixedOrders']) && $separateSales['mixedOrders']->isNotEmpty())
+            <p class="empty">{{ __('Breakfast orders that also have other food (counted here whole):') }} {{ $separateSales['mixedOrders']->map(fn ($order) => $order->orderNumber())->implode(', ') }}</p>
+        @endif
         <table class="data">
             <thead>
                 <tr><th>{{ __('Method') }}</th><th class="right">{{ __('Entries') }}</th><th class="right">{{ __('Amount') }}</th></tr>

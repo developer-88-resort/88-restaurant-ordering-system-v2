@@ -442,6 +442,19 @@
                 </span>
             </div>
 
+            {{-- Breakfast: an order that also has other food is counted here
+                 whole (one payment covers it all) — listed so it's checked. --}}
+            @if (! empty($separateSales['mixedOrders']) && $separateSales['mixedOrders']->isNotEmpty())
+                <div class="border-b border-amber-100 bg-amber-50 px-5 py-3 text-xs text-amber-800">
+                    <p class="font-semibold">{{ __('Breakfast orders that also have other food (counted here whole):') }}</p>
+                    <p class="mt-1">
+                        @foreach ($separateSales['mixedOrders'] as $mixed)
+                            <a href="{{ route('orders.show', $mixed) }}" class="font-bold underline">{{ $mixed->orderNumber() }}</a>@unless ($loop->last), @endunless
+                        @endforeach
+                    </p>
+                </div>
+            @endif
+
             <div class="overflow-x-auto">
                 <table class="tabular-nums min-w-full divide-y divide-slate-100">
                     <thead class="bg-slate-50">

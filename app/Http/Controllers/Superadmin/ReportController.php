@@ -56,6 +56,18 @@ class ReportController extends Controller
         'minibar' => ['categories' => ['MINIBAR-MN'], 'space_prefixes' => []],
     ];
 
+    /**
+     * Breakfast is tallied on its own, whatever table it was served at: an
+     * order with any item from these menu categories is counted in the
+     * Breakfast section and left out of every other section (main tables
+     * and the outlets above). Decided per order, since one payment covers
+     * the whole order; an order that also has other food is flagged on the
+     * report so it can be checked.
+     *
+     * @var list<string>
+     */
+    public const BREAKFAST_MENU_CATEGORIES = ['BREAKFAST'];
+
     public function index(Request $request): View
     {
         return view('superadmin.reports.index', $this->buildReportData($request));
@@ -133,7 +145,9 @@ class ReportController extends Controller
         // are everything else. Scopes run on order_payments joined to orders.
         // A takeout order has no space, and a NULL would be silently dropped
         // by "NOT IN", so it's kept in main explicitly.
-        $separateSections = collect(self::SEPARATE_SECTIONS)->map(function (array $section, string $key) use ($start, $end) {
+        $breakfastMatch = self::breakfastMatch();
+
+        $separateSections = collect(self::SEPARATE_SECTIONS)->map(function (array $section, string $key) use ($start, $end, $breakfastMatch) {
             $categories = SpaceCategory::whereIn('name', $section['categories'])->get(['id', 'name']);
             $spaceIds = Space::withTrashed()
                 ->where(function ($query) use ($categories, $section) {
@@ -152,7 +166,7 @@ class ReportController extends Controller
                 if ($accountMatch) {
                     $query->orWhere($accountMatch);
                 }
-            });
+            })->whereNot($breakfastMatch);
             $methods = $this->buildPaymentMethodTotals($start, $end, $scope);
             $roomCharges = $this->buildRoomCharges($start, $end, $scope);
             $spotCharges = self::spotChargeSummary($this->buildSpotChargeRows($start, $end, $scope));
@@ -178,7 +192,7 @@ class ReportController extends Controller
 
         $separateSpaceIds = $separateSections->flatMap(fn (array $section) => $section['spaceIds'])->all();
         $accountMatches = $separateSections->pluck('accountMatch')->filter();
-        $mainScope = function ($query) use ($separateSpaceIds, $accountMatches) {
+        $mainScope = function ($query) use ($separateSpaceIds, $accountMatches, $breakfastMatch) {
             $query->where(fn ($query) => $query
                 ->whereNull('orders.space_id')
                 ->orWhereNotIn('orders.space_id', $separateSpaceIds));
@@ -186,11 +200,16 @@ class ReportController extends Controller
             foreach ($accountMatches as $match) {
                 $query->whereNot($match);
             }
+
+            $query->whereNot($breakfastMatch);
         };
 
         $paymentMethods = $this->buildPaymentMethodTotals($start, $end, $mainScope);
         $roomCharges = $this->buildRoomCharges($start, $end, $mainScope);
         $mainSpotRows = $this->buildSpotChargeRows($start, $end, $mainScope);
+
+        // Breakfast, from whichever table: its own section, after the outlets.
+        $separateSections = $separateSections->push($this->buildBreakfastSection($start, $end, $breakfastMatch));
 
         // Massage has its own orders and payments (massage_payments), shown
         // as one more separately counted section, after the outlets above.
@@ -336,6 +355,73 @@ class ReportController extends Controller
             ->where(fn ($query) => $query
                 ->whereRaw("COALESCE(orders.created_by, 0) IN ({$list})")
                 ->orWhereRaw("COALESCE(order_payments.received_by, 0) IN ({$list})"));
+    }
+
+    /**
+     * "This order has a breakfast item" — for a query on orders (joined with
+     * order_payments), see BREAKFAST_MENU_CATEGORIES.
+     */
+    protected static function breakfastMatch(): \Closure
+    {
+        return fn ($query) => $query->whereExists(fn ($items) => $items
+            ->select(DB::raw(1))
+            ->from('order_items')
+            ->join('menu_items', 'menu_items.id', '=', 'order_items.menu_item_id')
+            ->join('menu_categories', 'menu_categories.id', '=', 'menu_items.menu_category_id')
+            ->whereColumn('order_items.order_id', 'orders.id')
+            ->whereIn('menu_categories.name', self::BREAKFAST_MENU_CATEGORIES));
+    }
+
+    /**
+     * Breakfast's money in the same shape as an outlet section — collected
+     * per method, room / locker / kubo charges, Grand Total — plus the
+     * orders that also carry other food (counted here whole), so they can be
+     * checked.
+     *
+     * @return array<string, mixed>
+     */
+    protected function buildBreakfastSection(Carbon $start, Carbon $end, \Closure $breakfastMatch): array
+    {
+        $methods = $this->buildPaymentMethodTotals($start, $end, $breakfastMatch);
+        $roomCharges = $this->buildRoomCharges($start, $end, $breakfastMatch);
+        $spotCharges = self::spotChargeSummary($this->buildSpotChargeRows($start, $end, $breakfastMatch));
+
+        $breakfastItemIds = DB::table('menu_items')
+            ->join('menu_categories', 'menu_categories.id', '=', 'menu_items.menu_category_id')
+            ->whereIn('menu_categories.name', self::BREAKFAST_MENU_CATEGORIES)
+            ->pluck('menu_items.id');
+
+        $mixedOrders = Order::query()
+            ->whereNull('merged_into_order_id')
+            ->whereHas('payments', fn ($query) => $query
+                ->where('status', OrderPaymentStatus::Recorded->value)
+                ->whereBetween('received_at', [$start, $end]))
+            ->whereHas('items', fn ($query) => $query->whereIn('menu_item_id', $breakfastItemIds))
+            ->whereHas('items', fn ($query) => $query->where(fn ($query) => $query
+                ->whereNotIn('menu_item_id', $breakfastItemIds)
+                ->orWhereNull('menu_item_id')))
+            ->orderBy('id')
+            ->get();
+
+        return [
+            'key' => 'breakfast',
+            'label' => __('Breakfast'),
+            'description' => __('Orders with a breakfast item, from any table — counted here and in no other tally.'),
+            'spaceIds' => [],
+            'accountMatch' => null,
+            'paymentMethods' => $methods['rows'],
+            'paymentMethodsTotal' => $methods['total'],
+            'paymentMethodsCount' => $methods['count'],
+            'roomCharges' => $roomCharges['rows'],
+            'roomChargesByRoom' => $roomCharges['byRoom'],
+            'legacyRoomCharges' => $roomCharges['legacyRoomCharges'],
+            'legacyRoomChargesTotal' => $roomCharges['legacyRoomChargesTotal'],
+            'roomChargesTotal' => $roomCharges['total'],
+            'roomChargesCount' => $roomCharges['count'],
+            'spotCharges' => $spotCharges,
+            'grandTotal' => $methods['total'] + $roomCharges['total'] + $spotCharges['total'],
+            'mixedOrders' => $mixedOrders,
+        ];
     }
 
     /**
