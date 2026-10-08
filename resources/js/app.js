@@ -14,6 +14,7 @@ import { confirmOrderBeforePlacing } from './lib/order-confirm';
 import { showFlashAlert } from './lib/flash-alert';
 import { initIdleTimeout } from './lib/idle-timeout';
 import { initSessionGuard } from './lib/session-guard';
+import { initReportSectionRefresh } from './lib/report-section-refresh';
 
 window.Alpine = Alpine;
 
@@ -91,6 +92,9 @@ Alpine.start();
 
 initDraftPersistence();
 initIdleTimeout();
+
+// Reports: the reload icon on each section refreshes just that section.
+initReportSectionRefresh();
 
 import Swal from 'sweetalert2';
 
