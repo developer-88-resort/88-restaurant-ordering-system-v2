@@ -172,6 +172,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
             <div>
                 <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ __('Collected by Payment Method (IHAWAN)') }}</span><x-report-refresh /></h3>
+                <p class="mt-0.5 text-xs text-slate-500">{{ __('IHAWAN = every table not tallied in its own section below, plus takeout orders (no table). See "Where it comes from" under the table.') }}</p>
                 <p class="mt-0.5 text-xs text-slate-500">{{ __('By the date the money was received. Voided payments excluded.') }}</p>
                 <p class="mt-0.5 text-xs text-slate-500">{{ __('Room, locker and kubo charges are not included here — see their own sections below.') }}</p>
                 @if ($separateSections->isNotEmpty())
@@ -223,6 +224,62 @@
                     </tfoot>
                 </table>
             </div>
+
+            {{-- Where the IHAWAN money came from, area by area: collected
+                 (adds up to the Grand Total above), charged to a room /
+                 locker / kubo (billed through the front desk, not in the
+                 drawer), and the two together — that area's line in Sales by
+                 Area. --}}
+            @if ($mainAreaBreakdown['rows']->isNotEmpty())
+                <div class="border-t border-slate-100 px-5 py-4">
+                    <p class="text-xs font-bold uppercase tracking-[0.06em] text-slate-600">{{ __('Where it comes from') }}</p>
+                    <p class="mt-0.5 text-xs text-slate-500">
+                        {{ __('Collected = money received at the outlet (it adds up to the Grand Total above). Charged = put on a room, locker or kubo and settled at the front desk. Collected + Charged = that area\'s Sales by Area.') }}
+                    </p>
+                </div>
+                <div class="overflow-x-auto">
+                    <table class="tabular-nums min-w-full divide-y divide-slate-100">
+                        <thead class="bg-slate-50">
+                            <tr>
+                                <th scope="col" class="px-5 py-2.5 text-left text-xs font-medium text-slate-500">{{ __('Area') }}</th>
+                                <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Collected') }}</th>
+                                <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Charged (room / locker / kubo)') }}</th>
+                                <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Total sales') }}</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-100">
+                            @foreach ($mainAreaBreakdown['rows'] as $area)
+                                <tr class="align-top transition hover:bg-slate-50">
+                                    <td class="px-5 py-3 text-sm font-bold text-slate-900">{{ $area->area_name }}</td>
+                                    <td class="px-5 py-3 text-center">
+                                        <p class="text-sm font-bold text-slate-900">&#8369;{{ number_format($area->collected, 2) }}</p>
+                                        @if ($area->collectedParts->count() > 0)
+                                            <p class="text-[11px] text-slate-500">{{ $area->collectedParts->map(fn ($part) => $part->label.' ₱'.number_format($part->amount, 2))->implode(' · ') }}</p>
+                                        @endif
+                                    </td>
+                                    <td class="px-5 py-3 text-center">
+                                        @if ($area->charged > 0)
+                                            <p class="text-sm font-bold text-amber-700">&#8369;{{ number_format($area->charged, 2) }}</p>
+                                            <p class="text-[11px] text-slate-500">{{ $area->chargedParts->map(fn ($part) => $part->label.' ₱'.number_format($part->amount, 2))->implode(' · ') }}</p>
+                                        @else
+                                            <p class="text-sm text-slate-400">—</p>
+                                        @endif
+                                    </td>
+                                    <td class="px-5 py-3 text-center text-sm font-bold text-slate-900">&#8369;{{ number_format($area->total, 2) }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                        <tfoot class="border-t-2 border-slate-200 bg-slate-50">
+                            <tr>
+                                <td class="px-5 py-3 text-sm font-semibold uppercase tracking-[0.08em] text-slate-900">{{ __('IHAWAN') }}</td>
+                                <td class="px-5 py-3 text-center text-base font-semibold text-slate-700">&#8369;{{ number_format($mainAreaBreakdown['collected'], 2) }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-amber-700">&#8369;{{ number_format($mainAreaBreakdown['charged'], 2) }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-slate-700">&#8369;{{ number_format($mainAreaBreakdown['total'], 2) }}</td>
+                            </tr>
+                        </tfoot>
+                    </table>
+                </div>
+            @endif
         </div>
     </div>
 

@@ -121,6 +121,32 @@
             </tbody>
         </table>
 
+    {{-- Where the IHAWAN money came from, area by area. --}}
+    @if ($mainAreaBreakdown['rows']->isNotEmpty())
+        <p class="empty">{{ __('Where it comes from — IHAWAN = every table not tallied in its own section, plus takeout. Collected + Charged (room / locker / kubo) = that area\'s Sales by Area.') }}</p>
+        <table class="data">
+            <thead>
+                <tr><th>{{ __('Area') }}</th><th class="right">{{ __('Collected') }}</th><th class="right">{{ __('Charged') }}</th><th class="right">{{ __('Total sales') }}</th></tr>
+            </thead>
+            <tbody>
+                @foreach ($mainAreaBreakdown['rows'] as $area)
+                    <tr>
+                        <td>{{ $area->area_name }}</td>
+                        <td class="right">&#8369;{{ number_format($area->collected, 2) }}</td>
+                        <td class="right">{{ $area->charged > 0 ? '₱'.number_format($area->charged, 2) : '—' }}</td>
+                        <td class="right">&#8369;{{ number_format($area->total, 2) }}</td>
+                    </tr>
+                @endforeach
+                <tr>
+                    <td><strong>{{ __('IHAWAN') }}</strong></td>
+                    <td class="right"><strong>&#8369;{{ number_format($mainAreaBreakdown['collected'], 2) }}</strong></td>
+                    <td class="right"><strong>&#8369;{{ number_format($mainAreaBreakdown['charged'], 2) }}</strong></td>
+                    <td class="right"><strong>&#8369;{{ number_format($mainAreaBreakdown['total'], 2) }}</strong></td>
+                </tr>
+            </tbody>
+        </table>
+    @endif
+
     {{-- Every room charge of the period, all outlets together — the total
          that tallies against the front desk's postings. --}}
     <h3>{{ __('All Room Charges') }}</h3>

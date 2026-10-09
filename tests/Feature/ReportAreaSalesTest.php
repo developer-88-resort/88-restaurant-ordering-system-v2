@@ -61,6 +61,42 @@ class ReportAreaSalesTest extends TestCase
         $this->get(route('superadmin.reports.pdf', ['range' => 'today']))->assertOk();
     }
 
+    public function test_where_it_comes_from_ties_the_ihawan_tally_to_sales_by_area(): void
+    {
+        $table = Area::create(['name' => 'TABLE', 'slug' => 'table', 'sort_order' => 1, 'is_active' => true]);
+        $kr = Area::create(['name' => 'KR', 'slug' => 'kr', 'sort_order' => 2, 'is_active' => true]);
+        $room = \App\Models\Room::where('room_no', '511')->value('id');
+
+        $this->payWith($this->order($table, '1000.00'), [['method' => 'cash', 'amount' => '615.00'], ['method' => 'room_charge', 'amount' => '385.00', 'room_id' => $room]]);
+        $this->payWith($this->order($kr, '500.00'), [['method' => 'gcash', 'amount' => '500.00', 'reference' => 'G1']]);
+        $this->payWith($this->order(null, '250.00', 'takeout'), [['method' => 'cash', 'amount' => '250.00']]);
+
+        $boss = User::factory()->create(['role' => UserRole::Superadmin, 'is_active' => true]);
+        $response = $this->actingAs($boss)->get(route('superadmin.reports.index', ['range' => 'today']))->assertOk();
+
+        $breakdown = $response->viewData('mainAreaBreakdown');
+        $rows = $breakdown['rows']->keyBy('area_name');
+        $areaSales = $response->viewData('areaSales')->keyBy('area_name');
+
+        // Collected adds up to the IHAWAN Grand Total…
+        $this->assertSame((float) $response->viewData('paymentMethodsTotal'), $breakdown['collected']);
+        $this->assertSame(1365.0, $breakdown['collected']);
+        // …and each area's Collected + Charged is its Sales by Area line.
+        $this->assertSame([615.0, 385.0, 1000.0], [$rows['TABLE']->collected, $rows['TABLE']->charged, $rows['TABLE']->total]);
+        foreach ($rows as $name => $row) {
+            $this->assertSame($areaSales[$name]->total_revenue, $row->total, "{$name} must match Sales by Area.");
+        }
+        $this->assertSame('Takeout (no table)', $breakdown['rows']->last()->area_name);
+
+        $response->assertSee('Where it comes from');
+        $this->get(route('superadmin.reports.pdf', ['range' => 'today']))->assertOk();
+    }
+
+    private function payWith(Order $order, array $payments): void
+    {
+        $this->actingAs($this->admin)->patch("/orders/{$order->id}/mark-as-paid", ['payments' => $payments])->assertSessionHasNoErrors();
+    }
+
     private function order(?Area $area, string $total, string $type = 'dine_in'): Order
     {
         static $n = 0;

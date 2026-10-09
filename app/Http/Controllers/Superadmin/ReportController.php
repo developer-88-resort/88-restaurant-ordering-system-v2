@@ -214,6 +214,7 @@ class ReportController extends Controller
         $paymentMethods = $this->buildPaymentMethodTotals($start, $end, $mainScope);
         $roomCharges = $this->buildRoomCharges($start, $end, $mainScope);
         $mainSpotRows = $this->buildSpotChargeRows($start, $end, $mainScope);
+        $mainAreaBreakdown = $this->buildAreaBreakdown($start, $end, $mainScope);
 
         // Breakfast, from whichever table: its own section, after the outlets.
         $separateSections = $separateSections->push($this->buildBreakfastSection($start, $end, $breakfastMatch));
@@ -341,6 +342,7 @@ class ReportController extends Controller
             'roomChargesByMode' => $roomCharges['byMode'],
             'allRoomCharges' => $allRoomCharges,
             'allSpotCharges' => $allSpotCharges,
+            'mainAreaBreakdown' => $mainAreaBreakdown,
             'mainSpotCharges' => self::mainSpotCharges($mainSpotRows),
             'separateSections' => $separateSections,
             'comparison' => $comparison,
@@ -669,6 +671,66 @@ class ReportController extends Controller
             ...self::roomChargeGroups($rows),
             'total' => (float) $rows->sum('amount'),
             'count' => $rows->count(),
+        ];
+    }
+
+    /**
+     * Where a tally's money came from, per area (KR, KUBO, TABLE…, and
+     * Takeout for orders with no table): what was collected, by method,
+     * what was charged to a room / locker / kubo, and the two together —
+     * which is that area's line in Sales by Area. Same payments and rules as
+     * buildPaymentMethodTotals and buildRoomCharges, only regrouped, so the
+     * Collected column adds up to the tally's Grand Total.
+     *
+     * @param  callable(\Illuminate\Database\Query\Builder): mixed  $scope
+     * @return array{rows: \Illuminate\Support\Collection<int, object>, collected: float, charged: float, total: float}
+     */
+    protected function buildAreaBreakdown(Carbon $start, Carbon $end, callable $scope): array
+    {
+        $takeout = __('Takeout (no table)');
+
+        $rows = DB::table('order_payments')
+            ->join('orders', 'orders.id', '=', 'order_payments.order_id')
+            ->leftJoin('areas', 'areas.id', '=', 'orders.area_id')
+            ->where('order_payments.status', OrderPaymentStatus::Recorded->value)
+            ->whereNull('orders.merged_into_order_id')
+            ->where($scope)
+            ->whereBetween('order_payments.received_at', [$start, $end])
+            ->select(
+                DB::raw("COALESCE(areas.name, '{$takeout}') as area_name"),
+                'order_payments.payment_method',
+                DB::raw('COUNT(DISTINCT orders.id) as order_count'),
+                DB::raw('SUM(order_payments.amount) as total_amount'),
+            )
+            ->groupBy('area_name', 'order_payments.payment_method')
+            ->get()
+            ->groupBy('area_name')
+            ->map(function ($lines, $area) {
+                $parts = $lines->map(fn ($line) => (object) [
+                    'method' => PaymentMethod::tryFrom($line->payment_method),
+                    'label' => PaymentMethod::tryFrom($line->payment_method)?->label() ?? $line->payment_method,
+                    'amount' => (float) $line->total_amount,
+                ])->sortByDesc('amount')->values();
+                [$charged, $collected] = $parts->partition(fn ($part) => $part->method?->isChargeToAccount() ?? false);
+
+                return (object) [
+                    'area_name' => $area,
+                    'collected' => (float) $collected->sum('amount'),
+                    'collectedParts' => $collected->values(),
+                    'charged' => (float) $charged->sum('amount'),
+                    'chargedParts' => $charged->values(),
+                    'total' => (float) $parts->sum('amount'),
+                ];
+            })
+            // Biggest first; Takeout last.
+            ->sortBy(fn ($row) => [$row->area_name === $takeout ? 1 : 0, -$row->total])
+            ->values();
+
+        return [
+            'rows' => $rows,
+            'collected' => (float) $rows->sum('collected'),
+            'charged' => (float) $rows->sum('charged'),
+            'total' => (float) $rows->sum('total'),
         ];
     }
 
