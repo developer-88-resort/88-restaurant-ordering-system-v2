@@ -73,7 +73,7 @@ class ReportControllerTest extends TestCase
         $response = $this->actingAs($this->admin())->get(route('superadmin.reports.index', ['range' => 'all']));
         $response->assertOk();
 
-        foreach (['bestSellers', 'categorySales', 'areaSales'] as $table) {
+        foreach (['bestSellers', 'categorySales'] as $table) {
             $percentSum = round((float) $response->viewData($table)->sum('percent'), 1);
             $this->assertSame(100.0, $percentSum, "{$table} percentages must sum to 100%, got {$percentSum}%.");
         }

@@ -441,22 +441,33 @@
     @endif
 
     <h3>{{ __('Sales by Area') }}</h3>
+    <p class="empty">{{ __('Invoices issued in the period, after discounts — adds up to Net Collected. Massage is counted in its own section.') }}</p>
     @if ($areaSales->isEmpty())
         <p class="empty">{{ __('No area sales for this period.') }}</p>
     @else
         <table class="data">
             <thead>
-                <tr><th>{{ __('Area') }}</th><th class="right">{{ __('Orders') }}</th><th class="right">{{ __('Revenue') }}</th><th class="right percent-col">%</th></tr>
+                <tr><th>{{ __('Area') }}</th><th class="right">{{ __('Orders') }}</th><th class="right">{{ __('Gross') }}</th><th class="right">{{ __('Less discounts') }}</th><th class="right">{{ __('Net Collected') }}</th><th class="right percent-col">%</th></tr>
             </thead>
             <tbody>
                 @foreach ($areaSales as $area)
                     <tr>
                         <td>{{ $area->area_name }}</td>
                         <td class="right">{{ $area->order_count }}</td>
+                        <td class="right">&#8369;{{ number_format($area->gross_sales, 2) }}</td>
+                        <td class="right">{{ $area->less > 0 ? '-'.number_format($area->less, 2) : '—' }}</td>
                         <td class="right">&#8369;{{ number_format($area->total_revenue, 2) }}</td>
                         <td class="right">{{ number_format($area->percent, 0) }}%</td>
                     </tr>
                 @endforeach
+                <tr>
+                    <td><strong>{{ __('Total') }}</strong></td>
+                    <td class="right"><strong>{{ $areaSales->sum('order_count') }}</strong></td>
+                    <td class="right"><strong>&#8369;{{ number_format($areaSales->sum('gross_sales'), 2) }}</strong></td>
+                    <td class="right"><strong>-{{ number_format($areaSales->sum('less'), 2) }}</strong></td>
+                    <td class="right"><strong>&#8369;{{ number_format($areaSales->sum('total_revenue'), 2) }}</strong></td>
+                    <td></td>
+                </tr>
             </tbody>
         </table>
     @endif

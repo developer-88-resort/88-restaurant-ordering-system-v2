@@ -777,6 +777,7 @@
         <div data-report-section="area-sales" class="animate-fade-slide-up overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm [animation-delay:560ms]">
             <div class="border-b border-slate-100 px-5 py-4">
                 <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ __('Sales by Area') }}</span><x-report-refresh /></h3>
+                <p class="mt-0.5 text-xs text-slate-500">{{ __('Invoices issued in the period, after discounts — adds up to Net Collected. Massage is counted in its own section.') }}</p>
             </div>
             @if ($areaSales->isEmpty())
                 <p class="px-6 py-8 text-center text-sm text-slate-500">{{ __('No area sales for this period.') }}</p>
@@ -787,7 +788,9 @@
                             <tr>
                                 <th scope="col" class="px-5 py-2.5 text-left text-xs font-medium text-slate-500">{{ __('Area') }}</th>
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Orders') }}</th>
-                                <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Revenue') }}</th>
+                                <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Gross') }}</th>
+                                <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Less discounts') }}</th>
+                                <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Net Collected') }}</th>
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">%</th>
                             </tr>
                         </thead>
@@ -796,6 +799,8 @@
                                 <tr class="transition hover:bg-slate-50">
                                     <td class="px-5 py-3 text-sm font-bold text-slate-900">{{ $area->area_name }}</td>
                                     <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $area->order_count }}</td>
+                                    <td class="px-5 py-3 text-center text-sm text-slate-600">₱{{ number_format($area->gross_sales, 2) }}</td>
+                                    <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $area->less > 0 ? '−₱'.number_format($area->less, 2) : '—' }}</td>
                                     <td class="px-5 py-3 text-center text-sm font-bold text-slate-900">₱{{ number_format($area->total_revenue, 2) }}</td>
                                     <td class="px-5 py-3 text-center">
                                         <div class="flex items-center justify-center gap-2">
@@ -808,6 +813,16 @@
                                 </tr>
                             @endforeach
                         </tbody>
+                        <tfoot class="border-t-2 border-slate-200 bg-slate-50">
+                            <tr>
+                                <td class="px-5 py-3 text-sm font-semibold uppercase tracking-[0.08em] text-slate-900">{{ __('Total') }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">{{ $areaSales->sum('order_count') }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">₱{{ number_format($areaSales->sum('gross_sales'), 2) }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">−₱{{ number_format($areaSales->sum('less'), 2) }}</td>
+                                <td class="px-5 py-3 text-center text-base font-semibold text-slate-700">₱{{ number_format($areaSales->sum('total_revenue'), 2) }}</td>
+                                <td></td>
+                            </tr>
+                        </tfoot>
                     </table>
                 </div>
             @endif

@@ -277,19 +277,35 @@ class ReportController extends Controller
             ->orderBy('sale_date')
             ->get();
 
-        $areaSales = DB::table('orders')
-            ->join('areas', 'areas.id', '=', 'orders.area_id')
-            ->where('orders.payment_status', PaymentStatus::Paid->value)
-            ->whereNull('orders.merged_into_order_id')
-            ->whereBetween('orders.created_at', [$start, $end])
+        // Sales by Area on the same basis as Net Collected: the active
+        // invoices issued in the period (computed_at), each at what was
+        // actually due after discounts — so the column adds up to Net
+        // Collected to the centavo. It used to sum the orders' gross
+        // total_amount by when they were opened, and an inner join dropped
+        // takeout orders (no area) altogether, so it never tallied.
+        // total_revenue is the net; gross and less (discounts and the
+        // like) are shown beside it.
+        $areaSales = DB::table('order_invoice_snapshots')
+            ->join('orders', 'orders.id', '=', 'order_invoice_snapshots.order_id')
+            ->leftJoin('areas', 'areas.id', '=', 'orders.area_id')
+            ->where('order_invoice_snapshots.status', InvoiceSnapshotStatus::Active->value)
+            ->whereBetween('order_invoice_snapshots.computed_at', [$start, $end])
             ->select(
-                'areas.name as area_name',
+                DB::raw("COALESCE(areas.name, '".__('Takeout (no table)')."') as area_name"),
                 DB::raw('COUNT(*) as order_count'),
-                DB::raw('SUM(orders.total_amount) as total_revenue'),
+                DB::raw('SUM(order_invoice_snapshots.gross_sales) as gross_sales'),
+                DB::raw('SUM(order_invoice_snapshots.total_amount_due) as total_revenue'),
             )
-            ->groupBy('areas.name')
+            ->groupBy('area_name')
             ->orderByDesc('total_revenue')
-            ->get();
+            ->get()
+            ->map(function ($row) {
+                $row->gross_sales = (float) $row->gross_sales;
+                $row->total_revenue = (float) $row->total_revenue;
+                $row->less = round($row->gross_sales - $row->total_revenue, 2);
+
+                return $row;
+            });
 
         // Each table's percent column must sum to 100% on its own — dividing
         // by the shared order-level $totalRevenue (which includes tax/
