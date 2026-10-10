@@ -376,7 +376,10 @@
             </template>
 
 
-            <button type="submit" :disabled="lateDiscount && selectedRules.length === 0"
+            {{-- The server's own limits on Senior / PWD / Diplomat, shown before submitting. --}}
+            <p x-show="statutoryProblem" x-cloak class="rounded-lg bg-red-50 px-3 py-2 text-xs font-semibold text-red-700" x-text="statutoryProblem"></p>
+
+            <button type="submit" :disabled="(lateDiscount && selectedRules.length === 0) || !!statutoryProblem"
                     class="min-h-12 w-full text-sm font-semibold rounded-xl px-4 py-3 bg-slate-800 hover:bg-slate-900 text-white focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed">
                 {{ $lateDiscount ? __('Apply Discount') : __('Finalize Payment') }}
             </button>
@@ -450,7 +453,7 @@
                     <button type="button" @click="open = false" class="text-sm font-medium text-gray-600 hover:text-gray-900">
                         {{ __('Cancel') }}
                     </button>
-                    <button type="button" @click="open = false; $root.submit()" :disabled="insufficientAmount"
+                    <button type="button" @click="open = false; $root.submit()" :disabled="insufficientAmount || !!statutoryProblem"
                             class="text-sm font-medium rounded-md px-4 py-2 bg-[#8A3330] hover:bg-[#742927] text-white disabled:opacity-50 disabled:cursor-not-allowed">
                         {{ __('Confirm Payment') }}
                     </button>

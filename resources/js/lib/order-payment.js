@@ -1,3 +1,9 @@
+// Half-up to 2 decimals, the way the server rounds money. The epsilon keeps
+// a value like 1.005 (stored as 1.00499…) from rounding the wrong way.
+function roundCentavos(value) {
+    return Math.round((value + Number.EPSILON) * 100) / 100;
+}
+
 function emptyPaymentRow() {
     return {
         method: 'cash',
@@ -143,6 +149,32 @@ export function orderPayment(config) {
             });
         },
 
+        // The same limits the server enforces (CheckoutDiscountResolver),
+        // shown before submitting instead of as an error after: no person's
+        // eligible amount above the bill, and every Senior / PWD / Diplomat
+        // base together within the bill (they all come out of the same food).
+        get statutoryProblem() {
+            let combined = 0;
+            for (const { rule, person } of this.discountRows.filter((row) => row.rule.statutory)) {
+                let base;
+                if (rule.scope === 'per_person') {
+                    base = this.perPersonShare(rule);
+                } else if (person.eligMode === 'amount') {
+                    base = Number(person.eligibleAmount) || 0;
+                } else {
+                    base = this.orderItems.filter((i) => person.itemIds.includes(i.id)).reduce((sum, i) => sum + i.amount, 0);
+                }
+                if (base > this.orderTotal + 0.004) {
+                    return `The eligible amount for ${rule.name} cannot exceed the order total (₱${this.orderTotal.toFixed(2)}).`;
+                }
+                combined += base;
+            }
+            if (combined > this.orderTotal + 0.004) {
+                return `Senior / PWD / Diplomat together cover ₱${combined.toFixed(2)}, more than the bill (₱${this.orderTotal.toFixed(2)}) — each peso can only be discounted once.`;
+            }
+            return null;
+        },
+
         get anySelectedExclusive() {
             return this.selectedRules.some((r) => !r.stackable);
         },
@@ -264,7 +296,12 @@ export function orderPayment(config) {
             const serviceCharge = (this.serviceChargeEnabled && this.serviceChargePercent > 0)
                 ? this.orderTotal * this.serviceChargePercent / 100
                 : 0;
-            return { lines, serviceCharge, totalDue: Math.max(0, statutoryDue + runningDue + serviceCharge) };
+            // Rounded to the centavo exactly as the server rounds what is due
+            // (InvoiceCalculator::round2, half-up). Left unrounded, a VAT-exempt
+            // discount leaves e.g. ₱1,935.7142857 here against ₱1,935.71 paid,
+            // and that fraction of a centavo blocked Confirm Payment while the
+            // screen showed "Remaining Balance ₱0.00".
+            return { lines, serviceCharge, totalDue: roundCentavos(Math.max(0, statutoryDue + runningDue + serviceCharge)) };
         },
 
         get estimatedTotalDue() {
