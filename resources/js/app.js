@@ -15,6 +15,7 @@ import { showFlashAlert } from './lib/flash-alert';
 import { initIdleTimeout } from './lib/idle-timeout';
 import { initSessionGuard } from './lib/session-guard';
 import { initReportSectionRefresh } from './lib/report-section-refresh';
+import { initTabNotifier } from './lib/tab-notifier';
 
 window.Alpine = Alpine;
 
@@ -95,6 +96,9 @@ initIdleTimeout();
 
 // Reports: the reload icon on each section refreshes just that section.
 initReportSectionRefresh();
+
+// "(3) Order Management" + favicon dot + a card saying what came in.
+initTabNotifier();
 
 import Swal from 'sweetalert2';
 

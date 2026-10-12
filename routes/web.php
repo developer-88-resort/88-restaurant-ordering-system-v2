@@ -341,4 +341,10 @@ Route::post('/welcome/call-staff', [CustomerWelcomeController::class, 'callStaff
     ->middleware('throttle:10,1')
     ->name('customer.welcome.call-staff.send');
 
+// The browser tab badge — "(3) Order Management" and a dot on the favicon
+// (resources/js/lib/tab-notifier.js).
+Route::get('/notifications/summary', \App\Http\Controllers\NotificationSummaryController::class)
+    ->middleware('auth')
+    ->name('notifications.summary');
+
 require __DIR__.'/auth.php';
