@@ -31,14 +31,56 @@ export function initTabNotifier() {
         originalIcon: null,
         dottedIcon: null,
         refreshTimer: null,
+        // The page's own title ("Order Management"), the last title this
+        // module wrote, and what just came in ("🧾 KR - KR 3 · New order …"),
+        // which takes turns with the page title in the tab, like Facebook's
+        // "Juan messaged you", until the tab is looked at again.
+        pageTitle: document.title.replace(PREFIX, ''),
+        lastSet: null,
+        flash: null,
+        flashOn: false,
+        flashTimer: null,
     };
 
     // ---- Title -----------------------------------------------------------
     const applyTitle = () => {
-        const base = document.title.replace(PREFIX, '');
-        const wanted = state.total > 0 ? `(${state.total > 99 ? '99+' : state.total}) ${base}` : base;
+        const count = state.total > 0 ? `(${state.total > 99 ? '99+' : state.total}) ` : '';
+        const text = state.flash && state.flashOn ? state.flash : state.pageTitle;
+        const wanted = count + text;
+        state.lastSet = wanted;
         if (document.title !== wanted) document.title = wanted;
     };
+
+    const stopFlash = () => {
+        clearInterval(state.flashTimer);
+        state.flashTimer = null;
+        state.flash = null;
+        state.flashOn = false;
+        applyTitle();
+    };
+
+    const lookingAtTab = () => document.visibilityState === 'visible' && document.hasFocus();
+
+    // In the background it keeps alternating until the tab is opened; while
+    // the tab is being looked at it shows once, for a few seconds.
+    const flashTitle = (text) => {
+        clearInterval(state.flashTimer);
+        state.flash = text;
+        state.flashOn = true;
+        applyTitle();
+        if (lookingAtTab()) {
+            state.flashTimer = setTimeout(stopFlash, 5000);
+        } else {
+            state.flashTimer = setInterval(() => {
+                state.flashOn = !state.flashOn;
+                applyTitle();
+            }, 1500);
+        }
+    };
+
+    window.addEventListener('focus', () => {
+        if (state.flash && document.visibilityState === 'visible') setTimeout(stopFlash, 1500);
+    });
 
     // ---- Favicon dot -------------------------------------------------------
     const iconLink = () => {
@@ -99,7 +141,10 @@ export function initTabNotifier() {
 
     // Inertia's <Head> and Turbo both rewrite the title / head on navigation.
     new MutationObserver(() => {
-        if (state.summary) applyAll();
+        if (!state.summary) return;
+        // A title this module didn't write is the page's own (new page).
+        if (document.title !== state.lastSet) state.pageTitle = document.title.replace(PREFIX, '');
+        applyAll();
     }).observe(document.head, { childList: true, subtree: true, characterData: true });
 
     // ---- Pop-up cards --------------------------------------------------------
@@ -115,8 +160,9 @@ export function initTabNotifier() {
         return root;
     };
 
-    const notify = (kind, message, href) => {
+    const notify = (kind, message, href, tabText) => {
         const meta = KINDS[kind];
+        flashTitle(`${meta.icon} ${tabText ?? message}`);
         const card = document.createElement('div');
         card.style.cssText = 'pointer-events:auto;cursor:pointer;background:#fff;border:1px solid #E2E8F0;border-radius:12px;padding:12px;font-size:14px;line-height:1.4;box-shadow:0 10px 25px -5px rgba(15,23,42,.18);';
         card.setAttribute('role', 'status');
@@ -188,22 +234,25 @@ export function initTabNotifier() {
     const onChat = (event) => {
         const onThatChat = window.location.pathname === `/chat/${event.conversation_id}`;
         if (!onThatChat && (event.unread_count ?? 0) > (state.summary?.counts.chat ?? 0)) {
-            notify('chat', `${event.sender_name ?? 'New message'}: ${event.preview ?? ''}`.trim(), `/chat/${event.conversation_id}`);
+            notify('chat', `${event.sender_name ?? 'New message'}: ${event.preview ?? ''}`.trim(), `/chat/${event.conversation_id}`,
+                `${event.sender_name ?? 'Someone'} messaged you`);
         }
         refreshSoon();
     };
 
     const onOrder = (event) => {
+        // "KR - KR 3", "Take-out" — where the order is.
+        const where = event.location ? `${event.location} · ` : '';
         if (event.action === 'created') {
-            notify('orders', `New order ${event.order_number}`, state.summary?.links.orders);
+            notify('orders', `${where}New order ${event.order_number}`, state.summary?.links.orders, `${where}New order`);
         } else if (event.action === 'status_changed' && event.status === 'ready') {
-            notify('kitchen', `${event.order_number} is ready to serve`, state.summary?.links.kitchen);
+            notify('kitchen', `${where}${event.order_number} is ready to serve`, state.summary?.links.kitchen, `${where}Ready to serve`);
         }
         refreshSoon();
     };
 
     const onAssistance = (event) => {
-        notify('assistance', event.message ?? 'A guest is asking for assistance.', state.summary?.links.orders);
+        notify('assistance', event.message ?? 'A guest is asking for assistance.', state.summary?.links.orders, 'Assistance requested');
     };
 
     // Pages leave shared channels when they unload (turboCleanup), which
@@ -238,7 +287,9 @@ export function initTabNotifier() {
     document.addEventListener('inertia:navigate', afterNavigation);
 
     document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') refresh();
+        if (document.visibilityState !== 'visible') return;
+        refresh();
+        if (state.flash) setTimeout(stopFlash, 1500);
     });
     // Also while the tab is in the background — that is when the title matters.
     setInterval(refresh, 60000);
