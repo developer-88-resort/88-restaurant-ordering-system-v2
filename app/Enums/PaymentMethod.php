@@ -27,7 +27,7 @@ enum PaymentMethod: string
             self::RoomCharge => __('Room Charge'),
             self::LockerCharge => __('Locker Charge'),
             self::KuboCharge => __('Kubo Charge'),
-            self::Other => __('Other'),
+            self::Other => __('Others'),
         };
     }
 
@@ -35,11 +35,12 @@ enum PaymentMethod: string
      * Cash is the only method where "amount tendered" naturally differs
      * from the total (making change) — every other method is assumed to
      * be paid exactly, and a reference number is required instead. A
-     * charge (room, locker, kubo) collects nothing here, so it has none.
+     * charge (room, locker, kubo) collects nothing here, so it has none —
+     * nor does Others, which is now only a breakfast order's complimentary.
      */
     public function requiresReference(): bool
     {
-        return $this !== self::Cash && ! $this->isChargeToAccount();
+        return $this !== self::Cash && $this !== self::Other && ! $this->isChargeToAccount();
     }
 
     /**
@@ -106,9 +107,21 @@ enum PaymentMethod: string
     }
 
     /**
+     * What a breakfast order can be settled with: Others only — the whole
+     * order is complimentary (App\Support\Breakfast).
+     *
+     * @return array<int, self>
+     */
+    public static function complimentaryOnly(): array
+    {
+        return [self::Other];
+    }
+
+    /**
      * What a cashier can pick for a new payment. "Other" is no longer
      * offered — every payment names its real method — but stays a case so
      * the payments already recorded as Other keep reading and reporting.
+     * A breakfast order offers only Others instead (complimentaryOnly()).
      *
      * @return array<int, self>
      */

@@ -238,7 +238,7 @@
                     </p>
                 </div>
                 <div class="overflow-x-auto">
-                    <table class="tabular-nums min-w-full divide-y divide-slate-100">
+                    <table data-paginate="10" class="tabular-nums min-w-full divide-y divide-slate-100">
                         <thead class="bg-slate-50">
                             <tr>
                                 <th scope="col" class="px-5 py-2.5 text-left text-xs font-medium text-slate-500">{{ __('Area') }}</th>
@@ -505,19 +505,6 @@
                 </span>
             </div>
 
-            {{-- Breakfast: an order that also has other food is counted here
-                 whole (one payment covers it all) — listed so it's checked. --}}
-            @if (! empty($separateSales['mixedOrders']) && $separateSales['mixedOrders']->isNotEmpty())
-                <div class="border-b border-amber-100 bg-amber-50 px-5 py-3 text-xs text-amber-800">
-                    <p class="font-semibold">{{ __('Breakfast orders that also have other food (counted here whole):') }}</p>
-                    <p class="mt-1">
-                        @foreach ($separateSales['mixedOrders'] as $mixed)
-                            <a href="{{ route('orders.show', $mixed) }}" class="font-bold underline">{{ $mixed->orderNumber() }}</a>@unless ($loop->last), @endunless
-                        @endforeach
-                    </p>
-                </div>
-            @endif
-
             <div class="overflow-x-auto">
                 <table class="tabular-nums min-w-full divide-y divide-slate-100">
                     <thead class="bg-slate-50">
@@ -552,6 +539,18 @@
                                 <td class="px-5 py-3 text-center text-sm font-bold text-amber-700">&#8369;{{ number_format($method->total, 2) }}</td>
                             </tr>
                         @endforeach
+                        {{-- Breakfast: complimentary (Others) — nothing collected,
+                             so it's shown on its own and not in the Grand Total. --}}
+                        @isset($separateSales['complimentaryTotal'])
+                            <tr class="bg-emerald-50/60">
+                                <td class="px-5 py-3 text-sm font-bold text-emerald-700">
+                                    {{ __('Complimentary (Others)') }}
+                                    <p class="text-[11px] font-normal text-emerald-700/80">{{ __('Not collected — not in the Grand Total.') }}</p>
+                                </td>
+                                <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $separateSales['complimentaryCount'] }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-emerald-700">&#8369;{{ number_format($separateSales['complimentaryTotal'], 2) }}</td>
+                            </tr>
+                        @endisset
                     </tbody>
                     <tfoot class="border-t-2 border-slate-200 bg-slate-50">
                         <tr>
@@ -580,6 +579,19 @@
                     <p class="text-xs font-medium text-slate-500">{{ __('Locker / kubo charges to bill') }}</p>
                 </div>
                 @include('superadmin.reports.partials.spot-charges-table', ['bySpot' => $separateSales['spotCharges']['bySpot']])
+            @endif
+
+            {{-- Breakfast: every order, its breakfast lines and the regular
+                 menu added to it (marked), and how it was settled. --}}
+            @if (! empty($separateSales['breakfastOrders']) && $separateSales['breakfastOrders']->isNotEmpty())
+                <div class="border-t border-slate-100 px-5 pt-4">
+                    <p class="text-xs font-medium text-slate-500">{{ __('Breakfast orders — lines marked "Regular menu" were added to the breakfast and are counted here too.') }}</p>
+                </div>
+                @include('superadmin.reports.partials.breakfast-orders-table', [
+                    'orders' => $separateSales['breakfastOrders'],
+                    'breakfastTotal' => $separateSales['breakfastMenuTotal'],
+                    'regularTotal' => $separateSales['regularMenuTotal'],
+                ])
             @endif
         </div>
     @endforeach
@@ -719,7 +731,7 @@
             <p class="mt-6 text-[11px] font-bold uppercase tracking-[0.14em] text-slate-700">{{ __('Discounts Given') }}</p>
             <p class="mt-0.5 text-xs text-slate-500">{{ __('Every discount that reached an invoice, by rule — the same figures printed on the receipt.') }}</p>
             <div class="mt-2.5 overflow-x-auto rounded-xl border border-slate-100">
-                <table class="tabular-nums min-w-full divide-y divide-slate-100">
+                <table data-paginate="10" class="tabular-nums min-w-full divide-y divide-slate-100">
                     <thead class="bg-slate-50">
                         <tr>
                             <th scope="col" class="px-4 py-2.5 text-left text-xs font-medium text-slate-500">{{ __('Discount Given') }}</th>
@@ -755,7 +767,7 @@
                 <p class="px-6 py-8 text-center text-sm text-slate-500">{{ __('No item sales for this period.') }}</p>
             @else
                 <div class="overflow-x-auto">
-                    <table class="tabular-nums min-w-full divide-y divide-slate-100">
+                    <table data-paginate="10" class="tabular-nums min-w-full divide-y divide-slate-100">
                         <thead class="bg-slate-50">
                             <tr>
                                 <th scope="col" class="px-5 py-2.5 text-left text-xs font-medium text-slate-500">{{ __('Item') }}</th>
@@ -801,7 +813,7 @@
                 <p class="px-6 py-8 text-center text-sm text-slate-500">{{ __('No category sales for this period.') }}</p>
             @else
                 <div class="overflow-x-auto">
-                    <table class="tabular-nums min-w-full divide-y divide-slate-100">
+                    <table data-paginate="10" class="tabular-nums min-w-full divide-y divide-slate-100">
                         <thead class="bg-slate-50">
                             <tr>
                                 <th scope="col" class="px-5 py-2.5 text-left text-xs font-medium text-slate-500">{{ __('Category') }}</th>
@@ -840,7 +852,7 @@
                 <p class="px-6 py-8 text-center text-sm text-slate-500">{{ __('No area sales for this period.') }}</p>
             @else
                 <div class="overflow-x-auto">
-                    <table class="tabular-nums min-w-full divide-y divide-slate-100">
+                    <table data-paginate="10" class="tabular-nums min-w-full divide-y divide-slate-100">
                         <thead class="bg-slate-50">
                             <tr>
                                 <th scope="col" class="px-5 py-2.5 text-left text-xs font-medium text-slate-500">{{ __('Area') }}</th>
@@ -897,7 +909,7 @@
             <p class="px-6 py-8 text-center text-sm text-slate-500">{{ __('No weighed-item sales for this period.') }}</p>
         @else
             <div class="overflow-x-auto">
-                <table class="tabular-nums min-w-full divide-y divide-slate-100">
+                <table data-paginate="10" class="tabular-nums min-w-full divide-y divide-slate-100">
                     <thead class="bg-slate-50">
                         <tr>
                             <th scope="col" class="px-5 py-2.5 text-left text-xs font-medium text-slate-500">{{ __('Item') }}</th>

@@ -12,6 +12,7 @@ use App\Models\OrderInvoiceSnapshot;
 use App\Models\OrderItem;
 use App\Models\OrderPayment;
 use App\Models\Room;
+use App\Support\Breakfast;
 use App\Models\Setting;
 use App\Models\User;
 use Carbon\CarbonInterface;
@@ -80,6 +81,8 @@ class PaymentFinalizer
                 'service_charge_percent' => $setting->service_charge_percent,
                 'service_charge_taxable' => $setting->service_charge_taxable,
             ]);
+
+            self::guardComplimentary($order, array_values($data['payments'] ?? []));
 
             $paymentEntries = self::validatePayments($order, array_values($data['payments'] ?? []), $breakdown['total_amount_due']);
 
@@ -359,6 +362,39 @@ class PaymentFinalizer
         }
 
         return $entries;
+    }
+
+    /**
+     * A breakfast order is complimentary as a whole — regular menu added to
+     * it included — so Others is its only payment method; and Others is for
+     * nothing else (it was retired for ordinary bills). Payments carried
+     * over from an earlier bill (LateDiscountApplier) are taken as recorded.
+     *
+     * @param  array<int, array<string, mixed>>  $entries
+     */
+    protected static function guardComplimentary(Order $order, array $entries): void
+    {
+        $breakfast = Breakfast::isComplimentary($order);
+
+        foreach ($entries as $entry) {
+            if (! empty($entry['carried_over'])) {
+                continue;
+            }
+
+            $isOthers = ($entry['method'] ?? null) === PaymentMethod::Other->value;
+
+            if ($breakfast && ! $isOthers) {
+                throw ValidationException::withMessages([
+                    'payments' => __('This is a breakfast order — it is complimentary, so it can only be settled with Others.'),
+                ]);
+            }
+
+            if (! $breakfast && $isOthers) {
+                throw ValidationException::withMessages([
+                    'payments' => __('Others is only for breakfast (complimentary) orders.'),
+                ]);
+            }
+        }
     }
 
     /**

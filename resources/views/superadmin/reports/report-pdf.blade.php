@@ -265,9 +265,6 @@
     @foreach ($separateSections as $separateSales)
         <h3>{{ $separateSales['label'] }}</h3>
         <p class="empty">{{ $separateSales['description'] ?? __('Sales from the :name tables, counted separately from the tables above.', ['name' => $separateSales['label']]) }}</p>
-        @if (! empty($separateSales['mixedOrders']) && $separateSales['mixedOrders']->isNotEmpty())
-            <p class="empty">{{ __('Breakfast orders that also have other food (counted here whole):') }} {{ $separateSales['mixedOrders']->map(fn ($order) => $order->orderNumber())->implode(', ') }}</p>
-        @endif
         <table class="data">
             <thead>
                 <tr><th>{{ __('Method') }}</th><th class="right">{{ __('Entries') }}</th><th class="right">{{ __('Amount') }}</th></tr>
@@ -297,6 +294,13 @@
                         <td class="right">&#8369;{{ number_format($method->total, 2) }}</td>
                     </tr>
                 @endforeach
+                @isset($separateSales['complimentaryTotal'])
+                    <tr>
+                        <td>{{ __('Complimentary (Others) — not collected, not in the Grand Total') }}</td>
+                        <td class="right">{{ $separateSales['complimentaryCount'] }}</td>
+                        <td class="right">&#8369;{{ number_format($separateSales['complimentaryTotal'], 2) }}</td>
+                    </tr>
+                @endisset
                 <tr>
                     <td><strong>{{ __('Grand Total') }}</strong></td>
                     <td class="right"><strong>{{ $separateSales['paymentMethodsCount'] + $separateSales['roomChargesCount'] + $separateSales['spotCharges']['count'] }}</strong></td>
@@ -314,6 +318,32 @@
         @endif
         @if ($separateSales['spotCharges']['count'] > 0)
             @include('superadmin.reports.partials.spot-charges-table-pdf', ['bySpot' => $separateSales['spotCharges']['bySpot']])
+        @endif
+        @if (! empty($separateSales['breakfastOrders']) && $separateSales['breakfastOrders']->isNotEmpty())
+            <table class="data">
+                <thead>
+                    <tr><th>{{ __('Order') }}</th><th>{{ __('Items') }}</th><th class="right">{{ __('Breakfast menu') }}</th><th class="right">{{ __('Regular menu') }}</th></tr>
+                </thead>
+                <tbody>
+                    @foreach ($separateSales['breakfastOrders'] as $row)
+                        <tr>
+                            <td>{{ $row->number }}<br><span style="color:#888">{{ $row->location }}</span></td>
+                            <td>
+                                @foreach ($row->lines as $line)
+                                    {{ $line->quantity }}× {{ $line->name }}@unless ($line->breakfast) <em>({{ __('Regular menu') }})</em>@endunless — ₱{{ number_format($line->amount, 2) }}<br>
+                                @endforeach
+                            </td>
+                            <td class="right">&#8369;{{ number_format($row->breakfastTotal, 2) }}</td>
+                            <td class="right">{{ $row->regularTotal > 0 ? '₱'.number_format($row->regularTotal, 2) : '—' }}</td>
+                        </tr>
+                    @endforeach
+                    <tr>
+                        <td colspan="2"><strong>{{ __('Total') }} ({{ $separateSales['breakfastOrders']->count() }})</strong></td>
+                        <td class="right"><strong>&#8369;{{ number_format($separateSales['breakfastMenuTotal'], 2) }}</strong></td>
+                        <td class="right"><strong>&#8369;{{ number_format($separateSales['regularMenuTotal'], 2) }}</strong></td>
+                    </tr>
+                </tbody>
+            </table>
         @endif
     @endforeach
 

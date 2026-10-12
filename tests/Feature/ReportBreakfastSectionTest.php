@@ -55,39 +55,37 @@ class ReportBreakfastSectionTest extends TestCase
         $koldtb = $this->space('Korean-OLDTB', 'KOLD-R 4');
 
         $this->order($kr, [$this->coffee], [['method' => 'cash', 'amount' => '100.00']]);
-        $this->order($kr, [$this->breakfast], [['method' => 'cash', 'amount' => '300.00']]);
-        $this->order($koldtb, [$this->breakfast, $this->breakfast], [['method' => 'gcash', 'amount' => '600.00', 'reference' => 'G1']]);
+        $this->order($kr, [$this->breakfast], [['method' => 'other', 'amount' => '300.00']]);
+        $this->order($koldtb, [$this->breakfast, $this->breakfast], [['method' => 'other', 'amount' => '600.00', 'notes' => 'Room 511']]);
         $this->order($koldtb, [$this->coffee], [['method' => 'cash', 'amount' => '100.00']]);
-        $this->order($kr, [$this->breakfast], [['method' => 'room_charge', 'amount' => '300.00', 'room_id' => Room::where('room_no', '511')->value('id')]]);
 
         $boss = User::factory()->create(['role' => UserRole::Superadmin, 'is_active' => true]);
         $response = $this->actingAs($boss)->get(route('superadmin.reports.index', ['range' => 'today']))->assertOk();
 
         // Main tables and Korean-OLDTB keep only their coffee.
         $response->assertViewHas('paymentMethodsTotal', 100.0);
-        $response->assertViewHas('roomChargesTotal', 0.0);
         $response->assertViewHas('separateSections', function ($sections) {
             $koldtb = $sections->firstWhere('key', 'korean_oldtb');
             $breakfast = $sections->firstWhere('key', 'breakfast');
 
+            // Complimentary: its own line, not collected, not in the Grand Total.
             return $koldtb['grandTotal'] === 100.0
-                && $breakfast['paymentMethodsTotal'] === 900.0
-                && $breakfast['roomChargesTotal'] === 300.0
-                && $breakfast['grandTotal'] === 1200.0
-                && $breakfast['mixedOrders']->isEmpty();
+                && $breakfast['paymentMethodsTotal'] === 0.0
+                && ! $breakfast['paymentMethods']->contains('payment_method', 'other')
+                && $breakfast['complimentaryTotal'] === 900.0
+                && $breakfast['complimentaryCount'] === 2
+                && $breakfast['grandTotal'] === 0.0
+                && $breakfast['breakfastOrders']->count() === 2;
         });
 
-        // Its room charge still reaches All Room Charges, under Breakfast.
-        $response->assertViewHas('allRoomCharges', fn (array $all) => $all['byOutlet']->pluck('total', 'label')['Breakfast'] === 300.0 && $all['total'] === 300.0);
-
-        $response->assertSee('Orders with a breakfast item');
+        $response->assertSee('Orders with a breakfast item')->assertSee('Complimentary (Others)');
         $this->get(route('superadmin.reports.pdf', ['range' => 'today']))->assertOk();
     }
 
-    public function test_a_breakfast_order_with_other_food_counts_whole_in_breakfast_and_is_flagged(): void
+    public function test_regular_menu_added_to_a_breakfast_is_counted_there_and_marked(): void
     {
         $kr = $this->space('KR', 'KR 1');
-        $mixed = $this->order($kr, [$this->breakfast, $this->coffee], [['method' => 'cash', 'amount' => '400.00']]);
+        $mixed = $this->order($kr, [$this->breakfast, $this->coffee], [['method' => 'other', 'amount' => '400.00']]);
 
         $boss = User::factory()->create(['role' => UserRole::Superadmin, 'is_active' => true]);
         $response = $this->actingAs($boss)->get(route('superadmin.reports.index', ['range' => 'today']))->assertOk();
@@ -95,10 +93,16 @@ class ReportBreakfastSectionTest extends TestCase
         $response->assertViewHas('paymentMethodsTotal', 0.0);
         $response->assertViewHas('separateSections', function ($sections) use ($mixed) {
             $breakfast = $sections->firstWhere('key', 'breakfast');
+            $row = $breakfast['breakfastOrders']->sole();
 
-            return $breakfast['grandTotal'] === 400.0 && $breakfast['mixedOrders']->pluck('id')->all() === [$mixed->id];
+            return $row->order->is($mixed)
+                && $breakfast['complimentaryTotal'] === 400.0
+                && $breakfast['breakfastMenuTotal'] === 300.0
+                && $breakfast['regularMenuTotal'] === 100.0
+                && $row->lines->firstWhere('name', 'Coffee')->breakfast === false
+                && $row->lines->firstWhere('name', 'BREAKFAST MEAL BANGUS')->breakfast === true;
         });
-        $response->assertSee('Breakfast orders that also have other food');
+        $response->assertSee('Regular menu');
     }
 
     public function test_days_before_october_8_keep_breakfast_in_its_tables_section(): void

@@ -26,9 +26,10 @@
                                 <div class="flex-1">
                                     <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{{ __('Amount Applied') }}</label>
                                     <input type="number" step="0.01" min="0" x-model="row.amount" @input="onAmountInput(index)" required
+                                           :readonly="complimentary" :class="complimentary && 'bg-slate-50 text-slate-500'"
                                            class="mt-0.5 min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
                                 </div>
-                                <button type="button" @click="fillRemaining(index)"
+                                <button type="button" @click="fillRemaining(index)" x-show="! complimentary"
                                         class="mt-4 text-[10px] font-bold uppercase text-[#8A3330] hover:underline shrink-0">{{ __('Fill') }}</button>
                             </div>
 
@@ -165,6 +166,19 @@
                                 </div>
                             </template>
 
+                            {{-- Others: a breakfast order's complimentary — nothing is
+                                 collected; staff may note who / why. --}}
+                            <template x-if="row.method === 'other'">
+                                <div class="space-y-2">
+                                    <div class="flex items-center gap-2">
+                                        <span class="text-[10px] font-semibold uppercase tracking-wider text-slate-500">{{ __('Status') }}</span>
+                                        <span class="inline-flex items-center rounded-full bg-emerald-50 px-2.5 py-0.5 text-xs font-bold text-emerald-700">{{ __('Complimentary') }}</span>
+                                    </div>
+                                    <input type="text" x-model="row.notes" maxlength="500" placeholder="{{ __('Infos to input (optional)') }}"
+                                           class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
+                                </div>
+                            </template>
+
                             <template x-if="paidAs(row) === 'cash'">
                                 <div>
                                     <label class="block text-[10px] font-semibold uppercase tracking-wider text-slate-500">{{ __('Cash Tendered') }}</label>
@@ -229,7 +243,10 @@
                     </template>
                 </div>
 
-                <button type="button" @click="addPaymentRow()" class="mt-2 text-sm font-medium text-[#8A3330] hover:underline">
+                {{-- A breakfast order: Others only, so nothing to add. --}}
+                <p x-show="complimentary" x-cloak class="mt-2 text-[11px] text-slate-500">{{ __('Breakfast order — complimentary. Only Others can be used, for the whole bill (regular menu added to it included).') }}</p>
+
+                <button type="button" @click="addPaymentRow()" x-show="! complimentary" class="mt-2 text-sm font-medium text-[#8A3330] hover:underline">
                     + {{ __('Add another payment method') }}
                 </button>
 

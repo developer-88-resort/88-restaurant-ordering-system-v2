@@ -33,7 +33,9 @@ class FinalizeOrderPaymentRequest extends FormRequest
             // SECURITY: no field for a full card number or CVV exists at
             // all — only masked last-four/terminal-slip details.
             'payments' => ['nullable', 'array', 'min:1'],
-            'payments.*.method' => ['required', Rule::enum(PaymentMethod::class)->except([PaymentMethod::Other])],
+            // Others is a breakfast order's complimentary — which orders may
+            // (and must) use it is checked in PaymentFinalizer.
+            'payments.*.method' => ['required', Rule::enum(PaymentMethod::class)],
             // min:0 (not 0.01) so a fully-discounted zero-balance bill can
             // still be closed with a single zero cash entry.
             'payments.*.amount' => ['required', 'numeric', 'min:0'],

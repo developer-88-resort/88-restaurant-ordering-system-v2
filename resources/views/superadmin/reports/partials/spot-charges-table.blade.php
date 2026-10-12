@@ -13,7 +13,7 @@
 @endphp
 
 <div class="overflow-x-auto">
-    <table class="tabular-nums min-w-full divide-y divide-slate-100">
+    <table data-paginate="10" class="tabular-nums min-w-full divide-y divide-slate-100">
         <thead class="bg-slate-50">
             <tr>
                 <th scope="col" class="{{ $head }} text-left">{{ __('Received') }}</th>
@@ -28,7 +28,7 @@
         <tbody class="divide-y divide-slate-100">
             @foreach ($bySpot as $spot)
                 @foreach ($spot->payments as $charge)
-                    <tr class="transition hover:bg-slate-50">
+                    <tr class="transition hover:bg-slate-50" data-page-group="spot-{{ $spot->method }}-{{ $spot->spot_no }}">
                         <td class="{{ $cell }} text-slate-600">{{ $charge->received_at?->format('M j, g:i A') }}</td>
                         <td class="px-5 py-3 text-center">
                             <a href="{{ route($charge instanceof \App\Models\MassagePayment ? 'massage.orders.show' : 'orders.show', $charge->order) }}" class="text-sm font-bold text-slate-700 hover:underline">{{ $charge->order->orderNumber() }}</a>
@@ -41,7 +41,7 @@
                         <td class="{{ $cell }} text-center font-bold text-slate-900">&#8369;{{ number_format($charge->amount, 2) }}</td>
                     </tr>
                 @endforeach
-                <tr class="bg-[#FCF8F1]">
+                <tr class="bg-[#FCF8F1]" data-page-group="spot-{{ $spot->method }}-{{ $spot->spot_no }}">
                     <td colspan="6" class="px-5 py-2 text-xs font-semibold text-slate-600">
                         {{ __(':spot subtotal', ['spot' => $spot->label]) }}
                         ({{ trans_choice(':count charge|:count charges', $spot->count, ['count' => $spot->count]) }})

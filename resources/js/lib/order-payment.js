@@ -74,6 +74,20 @@ export function orderPayment(config) {
         buyerTin: '',
         buyerAddress: '',
         payments: [emptyPaymentRow()],
+        // A breakfast order (App\Support\Breakfast): Others only, always for
+        // the whole amount due — see init().
+        complimentary: !!config.complimentary,
+
+        init() {
+            if (!this.complimentary) return;
+            const sync = () => {
+                this.payments = this.payments.slice(0, 1);
+                this.payments[0].method = 'other';
+                this.payments[0].amount = this.estimatedTotalDue.toFixed(2);
+            };
+            sync();
+            this.$watch('estimatedTotalDue', sync);
+        },
 
         // A discount that names a person (Senior, PWD, Diplomat) can be
         // claimed by several people on one bill — each with their own name,

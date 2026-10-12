@@ -16,6 +16,7 @@ import { initIdleTimeout } from './lib/idle-timeout';
 import { initSessionGuard } from './lib/session-guard';
 import { initReportSectionRefresh } from './lib/report-section-refresh';
 import { initTabNotifier } from './lib/tab-notifier';
+import { initReportPaginationOnLoad } from './lib/report-pagination';
 
 window.Alpine = Alpine;
 
@@ -99,6 +100,9 @@ initReportSectionRefresh();
 
 // "(3) Order Management" + favicon dot + a card saying what came in.
 initTabNotifier();
+
+// Reports: long lists ten at a time, with Prev / Next.
+initReportPaginationOnLoad();
 
 import Swal from 'sweetalert2';
 

@@ -66,11 +66,12 @@ class OtherPaymentMethodRetiredTest extends TestCase
         $this->assertStringNotContainsString('\u0022value\u0022:\u0022other\u0022', $methods[1]);
     }
 
-    public function test_a_new_payment_as_other_is_refused(): void
+    public function test_a_new_payment_as_other_is_refused_on_an_ordinary_bill(): void
     {
+        // Others came back only for breakfast (BreakfastComplimentaryTest).
         $this->actingAs($this->admin)->patch("/orders/{$this->order->id}/mark-as-paid", [
             'payments' => [['method' => 'other', 'amount' => '500.00', 'reference' => 'X-1']],
-        ])->assertSessionHasErrors('payments.0.method');
+        ])->assertSessionHasErrors('payments');
 
         $this->assertSame(PaymentStatus::Unpaid, $this->order->fresh()->payment_status);
     }

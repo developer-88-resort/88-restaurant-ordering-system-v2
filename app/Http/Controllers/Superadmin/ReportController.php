@@ -66,14 +66,14 @@ class ReportController extends Controller
      *
      * @var list<string>
      */
-    public const BREAKFAST_MENU_CATEGORIES = ['BREAKFAST'];
+    public const BREAKFAST_MENU_CATEGORIES = \App\Support\Breakfast::MENU_CATEGORIES;
 
     /**
      * Breakfast is tallied apart from this moment on (by when the payment was
      * taken). Days before it were tallied with breakfast inside its table's
      * section and keep that.
      */
-    public const BREAKFAST_FROM = '2026-10-08 00:00:00';
+    public const BREAKFAST_FROM = \App\Support\Breakfast::FROM;
 
     public function index(Request $request): View
     {
@@ -411,33 +411,27 @@ class ReportController extends Controller
         $roomCharges = $this->buildRoomCharges($start, $end, $breakfastMatch);
         $spotCharges = self::spotChargeSummary($this->buildSpotChargeRows($start, $end, $breakfastMatch));
 
-        $breakfastItemIds = DB::table('menu_items')
-            ->join('menu_categories', 'menu_categories.id', '=', 'menu_items.menu_category_id')
-            ->whereIn('menu_categories.name', self::BREAKFAST_MENU_CATEGORIES)
-            ->pluck('menu_items.id');
+        // Others is a breakfast order's complimentary: nothing was collected,
+        // so it gets its own line and stays out of Collected and the Grand
+        // Total. Older Others (before breakfast had its own section) never
+        // reach this section.
+        [$complimentaryRows, $collectedRows] = $methods['rows']->partition(fn ($row) => $row->payment_method === PaymentMethod::Other->value);
+        $collectedTotal = (float) $collectedRows->sum('total_amount');
+        $collectedRows = $this->withPercentOfTotal($collectedRows->values(), 'total_amount', $collectedTotal);
 
-        $mixedOrders = Order::query()
-            ->whereNull('merged_into_order_id')
-            ->whereHas('payments', fn ($query) => $query
-                ->where('status', OrderPaymentStatus::Recorded->value)
-                ->whereBetween('received_at', [$start, $end])
-                ->where('received_at', '>=', Carbon::parse(self::BREAKFAST_FROM)))
-            ->whereHas('items', fn ($query) => $query->whereIn('menu_item_id', $breakfastItemIds))
-            ->whereHas('items', fn ($query) => $query->where(fn ($query) => $query
-                ->whereNotIn('menu_item_id', $breakfastItemIds)
-                ->orWhereNull('menu_item_id')))
-            ->orderBy('id')
-            ->get();
+        $orders = $this->breakfastOrders($start, $end);
 
         return [
             'key' => 'breakfast',
             'label' => __('Breakfast'),
-            'description' => __('Orders with a breakfast item, from any table — counted here and in no other tally.'),
+            'description' => __('Orders with a breakfast item, from any table — counted here and in no other tally. A breakfast order is complimentary as a whole, regular menu added to it included.'),
             'spaceIds' => [],
             'accountMatch' => null,
-            'paymentMethods' => $methods['rows'],
-            'paymentMethodsTotal' => $methods['total'],
-            'paymentMethodsCount' => $methods['count'],
+            'paymentMethods' => $collectedRows,
+            'paymentMethodsTotal' => $collectedTotal,
+            'paymentMethodsCount' => (int) $collectedRows->sum('entry_count'),
+            'complimentaryTotal' => (float) $complimentaryRows->sum('total_amount'),
+            'complimentaryCount' => (int) $complimentaryRows->sum('entry_count'),
             'roomCharges' => $roomCharges['rows'],
             'roomChargesByRoom' => $roomCharges['byRoom'],
             'legacyRoomCharges' => $roomCharges['legacyRoomCharges'],
@@ -445,9 +439,63 @@ class ReportController extends Controller
             'roomChargesTotal' => $roomCharges['total'],
             'roomChargesCount' => $roomCharges['count'],
             'spotCharges' => $spotCharges,
-            'grandTotal' => $methods['total'] + $roomCharges['total'] + $spotCharges['total'],
-            'mixedOrders' => $mixedOrders,
+            'grandTotal' => $collectedTotal + $roomCharges['total'] + $spotCharges['total'],
+            'breakfastOrders' => $orders,
+            'breakfastMenuTotal' => (float) $orders->sum('breakfastTotal'),
+            'regularMenuTotal' => (float) $orders->sum('regularTotal'),
         ];
+    }
+
+    /**
+     * Every breakfast order settled in the period, line by line: which lines
+     * are breakfast and which are regular menu added to it (counted here too,
+     * marked "Regular menu"), and how it was settled.
+     *
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    protected function breakfastOrders(Carbon $start, Carbon $end): \Illuminate\Support\Collection
+    {
+        $from = Carbon::parse(self::BREAKFAST_FROM);
+        $breakfastIds = \App\Support\Breakfast::menuItemIds();
+        if ($breakfastIds->isEmpty()) {
+            return collect();
+        }
+
+        $inPeriod = fn ($query) => $query
+            ->where('status', OrderPaymentStatus::Recorded->value)
+            ->whereBetween('received_at', [$start, $end])
+            ->where('received_at', '>=', $from);
+
+        return Order::query()
+            ->with(['items.adjustments', 'space', 'area', 'spaceCategory', 'payments' => $inPeriod])
+            ->whereNull('merged_into_order_id')
+            ->whereHas('payments', $inPeriod)
+            ->whereHas('items', fn ($query) => $query->whereIn('menu_item_id', $breakfastIds))
+            ->orderBy('id')
+            ->get()
+            ->map(function (Order $order) use ($breakfastIds) {
+                $lines = $order->items
+                    ->filter(fn ($item) => ! $item->isFullyCancelled())
+                    ->map(fn ($item) => (object) [
+                        'name' => $item->item_name,
+                        'quantity' => $item->activeQuantity(),
+                        'amount' => (float) $item->lineTotalNet(),
+                        'breakfast' => \App\Support\Breakfast::isBreakfastItem($item, $breakfastIds),
+                    ])
+                    ->sortByDesc('breakfast')
+                    ->values();
+
+                return (object) [
+                    'order' => $order,
+                    'number' => $order->orderNumber(),
+                    'location' => $order->locationLabel(),
+                    'paidAt' => $order->payments->max('received_at'),
+                    'lines' => $lines,
+                    'breakfastTotal' => (float) $lines->where('breakfast', true)->sum('amount'),
+                    'regularTotal' => (float) $lines->where('breakfast', false)->sum('amount'),
+                    'settledWith' => $order->payments->map(fn ($payment) => $payment->displayLabel().' ₱'.number_format((float) $payment->amount, 2))->implode(' · '),
+                ];
+            });
     }
 
     /**

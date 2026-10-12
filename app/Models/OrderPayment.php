@@ -120,6 +120,12 @@ class OrderPayment extends Model
             return __('Card ending in :digits', ['digits' => $this->card_last_four]);
         }
 
+        // Others came back only as a breakfast order's complimentary
+        // (App\Support\Breakfast); older "Other" payments keep the plain name.
+        if ($this->payment_method === PaymentMethod::Other && $this->received_at?->gte(\App\Support\Breakfast::FROM)) {
+            return __('Others — Complimentary');
+        }
+
         return $this->payment_method->label();
     }
 

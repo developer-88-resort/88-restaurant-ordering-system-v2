@@ -49,7 +49,12 @@
     // @js() below — never build this component's state as an inline
     // x-data string again; that's what let a stray " inside a // comment
     // truncate the whole attribute last time.
+    // A breakfast order is complimentary as a whole (App\Support\Breakfast):
+    // Others is its only payment method, for the full amount.
+    $complimentary = ! $lateDiscount && \App\Support\Breakfast::isComplimentary($order);
+
     $paymentConfig = [
+        'complimentary' => $complimentary,
         'orderTotal' => (float) $order->total_amount,
         'orderPax' => $order->pax ? (int) $order->pax : null,
         'isVat' => $setting->tax_registration_type->value === 'vat',
@@ -78,7 +83,7 @@
             ->filter(fn ($item) => ! $item->isFullyCancelled())
             ->map(fn ($item) => ['id' => $item->id, 'name' => $item->item_name, 'amount' => (float) $item->lineTotalNet()])
             ->values(),
-        'methods' => collect(\App\Enums\PaymentMethod::selectable())->map(fn ($method) => [
+        'methods' => collect($complimentary ? \App\Enums\PaymentMethod::complimentaryOnly() : \App\Enums\PaymentMethod::selectable())->map(fn ($method) => [
             'value' => $method->value,
             'label' => $method->label(),
             'requiresReference' => $method->requiresReference(),

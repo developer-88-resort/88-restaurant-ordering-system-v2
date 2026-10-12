@@ -3,6 +3,8 @@
 // the background and only the matching [data-report-section] card is swapped
 // in — no full browser reload, the scroll position and every other section
 // stay as they are. Alpine picks up the new markup by itself.
+import { initReportPagination } from './report-pagination';
+
 export function initReportSectionRefresh() {
     document.addEventListener('click', async (event) => {
         const button = event.target.closest('[data-report-refresh]');
@@ -30,7 +32,9 @@ export function initReportSectionRefresh() {
             // Already on screen — no fade-in again.
             fresh.classList.remove('animate-fade-slide-up');
             fresh.querySelectorAll('.animate-fade-slide-up').forEach((el) => el.classList.remove('animate-fade-slide-up'));
-            section.replaceWith(document.importNode(fresh, true));
+            const replacement = document.importNode(fresh, true);
+            section.replaceWith(replacement);
+            initReportPagination(replacement);
         } catch (error) {
             console.error('Report section refresh failed', error);
             button.disabled = false;
