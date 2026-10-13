@@ -42,7 +42,7 @@
                         <td class="{{ $cell }} text-center font-bold text-slate-900">&#8369;{{ number_format($charge->amount, 2) }}</td>
                     </tr>
                 @endforeach
-                <tr class="bg-[#FCF8F1]" data-page-group="room-{{ $room->label }}">
+                <tr class="bg-[#FCF8F1]" data-page-group="room-{{ $room->label }}" data-page-subtotal>
                     <td colspan="6" class="px-5 py-2 text-xs font-semibold text-slate-600">
                         {{ __('Room :room subtotal', ['room' => $room->label]) }}@if ($room->type_name) · {{ $room->type_name }}@endif
                         ({{ trans_choice(':count room charge|:count room charges', $room->count, ['count' => $room->count]) }})
@@ -52,7 +52,7 @@
             @endforeach
 
             @if ($legacy->isNotEmpty())
-                <tr class="bg-slate-50" data-page-group="legacy">
+                <tr class="bg-slate-50" data-page-group="legacy" data-page-subtotal>
                     <td colspan="7" class="px-5 py-2 text-xs font-semibold uppercase tracking-[0.06em] text-slate-500">
                         {{ __('Legacy (free text — before rooms were picked from a list)') }}
                     </td>
@@ -73,7 +73,7 @@
                         <td class="{{ $cell }} text-center font-bold text-slate-900">&#8369;{{ number_format($charge->amount, 2) }}</td>
                     </tr>
                 @endforeach
-                <tr class="bg-[#FCF8F1]" data-page-group="legacy">
+                <tr class="bg-[#FCF8F1]" data-page-group="legacy" data-page-subtotal>
                     <td colspan="6" class="px-5 py-2 text-xs font-semibold text-slate-600">
                         {{ __('Legacy subtotal') }} ({{ trans_choice(':count room charge|:count room charges', $legacy->count(), ['count' => $legacy->count()]) }})
                     </td>

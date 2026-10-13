@@ -41,7 +41,7 @@
                         <td class="{{ $cell }} text-center font-bold text-slate-900">&#8369;{{ number_format($charge->amount, 2) }}</td>
                     </tr>
                 @endforeach
-                <tr class="bg-[#FCF8F1]" data-page-group="spot-{{ $spot->method }}-{{ $spot->spot_no }}">
+                <tr class="bg-[#FCF8F1]" data-page-group="spot-{{ $spot->method }}-{{ $spot->spot_no }}" data-page-subtotal>
                     <td colspan="6" class="px-5 py-2 text-xs font-semibold text-slate-600">
                         {{ __(':spot subtotal', ['spot' => $spot->label]) }}
                         ({{ trans_choice(':count charge|:count charges', $spot->count, ['count' => $spot->count]) }})
