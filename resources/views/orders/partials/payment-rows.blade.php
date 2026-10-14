@@ -231,6 +231,17 @@
                                            class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
                                     <input type="text" x-model="row.approvalCode" required placeholder="{{ __('Approval Code') }}"
                                            class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
+                                    {{-- Foreign card (Korean, …): a surcharge on top of what this card
+                                         covers. The bill doesn't change — the terminal is charged more. --}}
+                                    <label class="flex items-center gap-2 rounded-lg border border-slate-200 bg-white px-3 py-2 text-sm text-gray-800">
+                                        <input type="checkbox" x-model="row.foreignCard" class="rounded border-slate-300 text-[#8A3330] focus:ring-[#8A3330]/30">
+                                        <span x-text="'{{ __('Foreign card') }} (+' + foreignCardSurchargePercent + '% {{ __('surcharge') }})'"></span>
+                                    </label>
+                                    <div x-show="row.foreignCard" x-cloak class="space-y-0.5 rounded-lg bg-amber-50 px-3 py-2 text-xs tabular-nums text-amber-900">
+                                        <div class="flex justify-between gap-3"><span>{{ __('Bill amount') }}</span><span x-text="'₱' + (Number(row.amount) || 0).toFixed(2)"></span></div>
+                                        <div class="flex justify-between gap-3"><span x-text="'{{ __('Surcharge') }} ' + foreignCardSurchargePercent + '%'"></span><span x-text="'₱' + surchargeFor(row).toFixed(2)"></span></div>
+                                        <div class="flex justify-between gap-3 border-t border-amber-200 pt-1 font-bold"><span>{{ __('Charge on terminal') }}</span><span x-text="'₱' + terminalAmount(row).toFixed(2)"></span></div>
+                                    </div>
                                     <p class="text-[10px] text-gray-400">{{ __('From the card machine receipt. Never enter the card number or CVV.') }}</p>
                                 </div>
                             </template>
@@ -273,6 +284,7 @@
                     <input type="hidden" :name="'payments[' + pIndex + '][amount]'" :value="row.amount">
                     <input type="hidden" :name="'payments[' + pIndex + '][tendered_amount]'" :value="paidAs(row) === 'cash' ? row.tendered : ''">
                     <input type="hidden" :name="'payments[' + pIndex + '][card_brand]'" :value="paidAs(row) === 'card' ? row.cardBrand : ''">
+                    <input type="hidden" :name="'payments[' + pIndex + '][foreign_card]'" :value="paidAs(row) === 'card' && row.foreignCard ? 1 : 0">
                     {{-- Room Charge: the server writes charged_to from the room + guest. --}}
                     <input type="hidden" :name="'payments[' + pIndex + '][room_id]'" :value="row.method === 'room_charge' ? row.roomId : ''">
                     <input type="hidden" :name="'payments[' + pIndex + '][spot_no]'" :value="isSpotMethod(row.method) ? pickedSpot(row) : ''">

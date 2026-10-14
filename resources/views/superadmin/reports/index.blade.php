@@ -234,7 +234,7 @@
                 <div class="border-t border-slate-100 px-5 py-4">
                     <p class="text-xs font-bold uppercase tracking-[0.06em] text-slate-600">{{ __('Where it comes from') }}</p>
                     <p class="mt-0.5 text-xs text-slate-500">
-                        {{ __('Collected = money received at the outlet (it adds up to the Grand Total above). Charged = put on a room, locker or kubo and settled at the front desk. Collected + Charged = that area\'s Sales by Area.') }}
+                        {{ __('Collected = money received at the outlet (it adds up to the Grand Total above). Charged = put on a room, locker or kubo and settled at the front desk. Collected + Charged = that area\'s Sales by Area. A foreign card surcharge is money collected, not sales, so it is left out of Total sales.') }}
                     </p>
                 </div>
                 <div class="overflow-x-auto">

@@ -10,6 +10,8 @@ function emptyPaymentRow() {
         amount: '',
         tendered: '',
         cardBrand: '',
+        // Foreign card (Korean, …): a surcharge on top of what it covers.
+        foreignCard: false,
         settledVia: '',
         chargedTo: '',
         cardLastFour: '',
@@ -51,6 +53,7 @@ export function orderPayment(config) {
         orderItems: config.orderItems,
         methods: config.methods,
         cardBrands: config.cardBrands ?? [],
+        foreignCardSurchargePercent: Number(config.foreignCardSurchargePercent ?? 12),
         settlementMethods: config.settlementMethods ?? [],
         // Room picker (App\Support\RoomChargePicker): active rooms grouped
         // by type, room charges per room today, guest last used per room.
@@ -509,6 +512,22 @@ export function orderPayment(config) {
 
         settlementLabel(value) {
             return this.settlementMethods.find((m) => m.value === value)?.label ?? value;
+        },
+
+        // What a foreign card pays on top of the part of the bill it covers —
+        // mirrors PaymentFinalizer::surchargeOn (half-up to the centavo).
+        surchargeFor(row) {
+            if (this.paidAs(row) !== 'card' || !row.foreignCard) return 0;
+            return roundCentavos((Number(row.amount) || 0) * this.foreignCardSurchargePercent / 100);
+        },
+
+        // What to key into the card terminal for this row.
+        terminalAmount(row) {
+            return roundCentavos((Number(row.amount) || 0) + this.surchargeFor(row));
+        },
+
+        get foreignCardRows() {
+            return this.payments.filter((row) => this.surchargeFor(row) > 0);
         },
 
         cardBrandLabel(value) {

@@ -188,6 +188,7 @@ class OrderController extends Controller
             'payments.*.amount' => ['required', 'numeric', 'min:0'],
             'payments.*.tendered_amount' => ['nullable', 'numeric', 'min:0'],
             'payments.*.card_brand' => ['nullable', Rule::enum(CardBrand::class)],
+            'payments.*.foreign_card' => ['nullable', 'boolean'],
             'payments.*.settled_via' => ['nullable', Rule::enum(PaymentMethod::class)],
             'payments.*.charged_to' => ['nullable', 'string', 'max:255'],
             // Room Charge: the room (must be active — PaymentFinalizer checks)
@@ -255,6 +256,7 @@ class OrderController extends Controller
             ])->values(),
             // Room Charge's room picker, the same one the restaurant uses.
             'rooms' => \App\Support\RoomChargePicker::config(),
+            'foreignCardSurchargePercent' => (float) (\App\Models\Setting::current()->foreign_card_surcharge_percent ?? 12),
             'settlementMethods' => collect(PaymentMethod::settlementOptions())->map(fn ($method) => [
                 'value' => $method->value,
                 'label' => $method->label(),

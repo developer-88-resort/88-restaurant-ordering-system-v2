@@ -534,7 +534,11 @@ class ReportController extends Controller
             ->sortByDesc('total_amount')
             ->values();
 
-        $methodsTotal = (float) $collected->sum('amount');
+        $surchargeTotal = (float) $collected->sum('surcharge_amount');
+        if ($surchargeTotal > 0) {
+            $methods = $methods->push(self::surchargeRow($collected->where('surcharge_amount', '>', 0)->count(), $surchargeTotal))->values();
+        }
+        $methodsTotal = (float) $collected->sum('amount') + $surchargeTotal;
         $roomChargesTotal = (float) $roomCharges->sum('amount');
         $roomGroups = self::roomChargeGroups($roomCharges);
 
@@ -628,13 +632,43 @@ class ReportController extends Controller
                 'method_label' => $method->label(),
             ]);
         $rows = $rows->concat($unused)->values();
+        $count = (int) $rows->sum('entry_count');
+
+        // A foreign card's surcharge: taken by the card terminal on top of
+        // the bill, so it's money received (in the Grand Total, so the card
+        // total tallies with the terminal) but not sales.
+        $surcharge = DB::table('order_payments')
+            ->join('orders', 'orders.id', '=', 'order_payments.order_id')
+            ->where('order_payments.status', OrderPaymentStatus::Recorded->value)
+            ->whereNull('orders.merged_into_order_id')
+            ->where($scope)
+            ->whereBetween('order_payments.received_at', [$start, $end])
+            ->where('order_payments.surcharge_amount', '>', 0)
+            ->selectRaw('COUNT(*) as entry_count, SUM(order_payments.surcharge_amount) as total_amount')
+            ->first();
+        if ($surcharge && (float) $surcharge->total_amount > 0) {
+            $rows->push(self::surchargeRow((int) $surcharge->entry_count, (float) $surcharge->total_amount));
+        }
 
         $total = (float) $rows->sum('total_amount');
 
         return [
             'rows' => $this->withPercentOfTotal($rows, 'total_amount', $total),
             'total' => $total,
-            'count' => (int) $rows->sum('entry_count'),
+            'count' => $count,
+        ];
+    }
+
+    /**
+     * The "Foreign card surcharge" line of a Collected table.
+     */
+    protected static function surchargeRow(int $count, float $total): object
+    {
+        return (object) [
+            'payment_method' => 'card_surcharge',
+            'entry_count' => $count,
+            'total_amount' => $total,
+            'method_label' => __('Foreign card surcharge'),
         ];
     }
 
@@ -749,6 +783,7 @@ class ReportController extends Controller
                 'order_payments.payment_method',
                 DB::raw('COUNT(DISTINCT orders.id) as order_count'),
                 DB::raw('SUM(order_payments.amount) as total_amount'),
+                DB::raw('SUM(order_payments.surcharge_amount) as surcharge_amount'),
             )
             ->groupBy('area_name', 'order_payments.payment_method')
             ->get()
@@ -760,6 +795,11 @@ class ReportController extends Controller
                     'amount' => (float) $line->total_amount,
                 ])->sortByDesc('amount')->values();
                 [$charged, $collected] = $parts->partition(fn ($part) => $part->method?->isChargeToAccount() ?? false);
+                $surcharge = (float) $lines->sum('surcharge_amount');
+                if ($surcharge > 0) {
+                    // Collected, not sales: Total sales stays the area's Sales by Area.
+                    $collected = $collected->push((object) ['method' => null, 'label' => __('Foreign card surcharge'), 'amount' => $surcharge]);
+                }
 
                 return (object) [
                     'area_name' => $area,

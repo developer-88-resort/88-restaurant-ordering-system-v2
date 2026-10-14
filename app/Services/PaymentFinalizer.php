@@ -173,6 +173,9 @@ class PaymentFinalizer
                     'tendered_amount' => $entry['tendered_amount'] ?? null,
                     'change_amount' => $entry['change_amount'] ?? null,
                     'card_brand' => $entry['card_brand'] ?? null,
+                    'foreign_card' => $entry['foreign_card'] ?? false,
+                    'surcharge_percent' => $entry['surcharge_percent'] ?? null,
+                    'surcharge_amount' => $entry['surcharge_amount'] ?? '0.00',
                     'card_last_four' => $entry['card_last_four'] ?? null,
                     'terminal_reference' => $entry['terminal_reference'] ?? null,
                     'approval_code' => $entry['approval_code'] ?? null,
@@ -243,6 +246,9 @@ class PaymentFinalizer
             $entry = [
                 'method' => $method,
                 'card_brand' => $raw['card_brand'] ?? null,
+                'foreign_card' => false,
+                'surcharge_percent' => null,
+                'surcharge_amount' => '0.00',
                 'card_last_four' => $raw['card_last_four'] ?? null,
                 'terminal_reference' => isset($raw['terminal_reference']) ? trim((string) $raw['terminal_reference']) ?: null : null,
                 'approval_code' => $raw['approval_code'] ?? null,
@@ -320,6 +326,23 @@ class PaymentFinalizer
                     $entry['approval_code'] = isset($raw['approval_code']) ? trim((string) $raw['approval_code']) ?: null : null;
                     $entry['reference'] = isset($raw['reference']) ? trim((string) $raw['reference']) ?: null : null;
 
+                    // A foreign card (Korean, …) pays a surcharge on top of
+                    // what it covers of the bill: amount × rate, worked out on
+                    // the amount actually applied — i.e. after any discount,
+                    // which for percentages comes to the same either way. The
+                    // bill doesn't change; the terminal is charged amount +
+                    // surcharge. A carried-over payment keeps what was charged.
+                    if ($carriedOver) {
+                        $entry['foreign_card'] = ! empty($raw['foreign_card']);
+                        $entry['surcharge_percent'] = $raw['surcharge_percent'] ?? null;
+                        $entry['surcharge_amount'] = (string) ($raw['surcharge_amount'] ?? '0.00');
+                    } elseif (filter_var($raw['foreign_card'] ?? false, FILTER_VALIDATE_BOOLEAN)) {
+                        $rate = bcadd((string) (Setting::current()->foreign_card_surcharge_percent ?? '12'), '0', 2);
+                        $entry['foreign_card'] = true;
+                        $entry['surcharge_percent'] = $rate;
+                        $entry['surcharge_amount'] = self::surchargeOn($entry['amount'], $rate);
+                    }
+
                     if ($entry['terminal_reference'] === null && ! $carriedOver) {
                         if (CardBrand::tryFrom((string) $entry['card_brand']) === null) {
                             throw ValidationException::withMessages([
@@ -362,6 +385,15 @@ class PaymentFinalizer
         }
 
         return $entries;
+    }
+
+    /**
+     * A foreign card's surcharge on what it covers, to the centavo (half-up,
+     * like every other figure on the bill): ₱85,950 at 12% → ₱10,314.00.
+     */
+    public static function surchargeOn(string $amount, string $percent): string
+    {
+        return bcadd(bcdiv(bcmul($amount, $percent, 6), '100', 6), '0.005', 2);
     }
 
     /**

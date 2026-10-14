@@ -43,6 +43,8 @@ class FinalizeOrderPaymentRequest extends FormRequest
             // How a Room Charge will be paid off — see PaymentFinalizer.
             'payments.*.settled_via' => ['nullable', Rule::in(array_map(fn (PaymentMethod $method) => $method->value, PaymentMethod::settlementOptions()))],
             'payments.*.card_brand' => ['nullable', 'string', 'max:30'],
+            // Foreign card: adds the surcharge (PaymentFinalizer).
+            'payments.*.foreign_card' => ['nullable', 'boolean'],
             'payments.*.card_last_four' => ['nullable', 'digits:4'],
             'payments.*.terminal_reference' => ['nullable', 'string', 'max:100'],
             'payments.*.approval_code' => ['nullable', 'string', 'max:100'],

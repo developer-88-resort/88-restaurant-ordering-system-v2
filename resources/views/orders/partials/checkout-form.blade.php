@@ -90,6 +90,8 @@
         ])->values(),
         // Room Charge's room picker — only needed when payments are taken.
         'rooms' => $lateDiscount ? null : \App\Support\RoomChargePicker::config(),
+        // Foreign card surcharge rate (settings.foreign_card_surcharge_percent).
+        'foreignCardSurchargePercent' => (float) ($setting->foreign_card_surcharge_percent ?? 12),
         'settlementMethods' => collect(\App\Enums\PaymentMethod::settlementOptions())->map(fn ($method) => [
             'value' => $method->value,
             'label' => $method->label(),
@@ -447,6 +449,11 @@
                         <dd class="font-semibold text-red-600" x-text="'₱' + remainingBalance.toFixed(2)"></dd>
                     </div>
                 </dl>
+                {{-- A foreign card: the surcharge and what to key into the terminal. --}}
+                <template x-for="(card, fIndex) in foreignCardRows" :key="'fc' + fIndex">
+                    <p class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+                       x-text="'{{ __('Foreign card') }}: ₱' + (Number(card.amount) || 0).toFixed(2) + ' + ' + foreignCardSurchargePercent + '% {{ __('surcharge') }} ₱' + surchargeFor(card).toFixed(2) + ' — {{ __('charge') }} ₱' + terminalAmount(card).toFixed(2) + ' {{ __('on the terminal') }}'"></p>
+                </template>
                 {{-- Each room, locker and kubo charge spelled out, so the cashier confirms where it goes. --}}
                 <template x-for="(charge, cIndex) in chargeConfirmations" :key="'rc' + cIndex">
                     <p class="mt-3 rounded-lg border border-[#F3E1DC] bg-[#FDF7F5] px-3 py-2 text-sm text-gray-900"
