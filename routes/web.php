@@ -137,6 +137,9 @@ Route::middleware(['auth', 'role:superadmin,admin,staff', 'department:restaurant
     Route::patch('orders/{order}/void-payment', [OrderController::class, 'voidPayment'])->name('orders.void-payment');
     // A discount forgotten at checkout, added to a bill already paid.
     Route::post('orders/{order}/late-discount', [OrderController::class, 'applyLateDiscount'])->name('orders.late-discount');
+    // Split bill: one slip paid as 2–5 bills (App\Services\SplitBill).
+    Route::post('orders/{order}/split-bill', [\App\Http\Controllers\SplitBillController::class, 'store'])->name('orders.split-bill');
+    Route::delete('orders/{order}/split-bill', [\App\Http\Controllers\SplitBillController::class, 'destroy'])->name('orders.split-bill.undo');
     Route::get('orders/{order}/receipt', [OrderController::class, 'receipt'])->name('orders.receipt');
     Route::get('orders/{order}/receipt/pdf', [OrderController::class, 'receiptPdf'])->name('orders.receipt.pdf');
     Route::get('orders/{order}/print', [OrderController::class, 'printReceipt'])->name('orders.print');

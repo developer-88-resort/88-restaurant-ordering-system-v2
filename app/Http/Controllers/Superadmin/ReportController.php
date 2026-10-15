@@ -126,7 +126,8 @@ class ReportController extends Controller
         // "Total Orders" used to mean every non-cancelled order while the
         // average beside it divided by the paid ones only, so the two
         // numbers silently disagreed (3 orders, average over 2).
-        $paidOrderCount = (clone $paidOrders)->count();
+        // A split slip is one order however many bills it was paid as.
+        $paidOrderCount = (int) (clone $paidOrders)->distinct()->count(DB::raw('COALESCE(split_parent_id, id)'));
         $averageOrderValue = $paidOrderCount > 0 ? $totalRevenue / $paidOrderCount : 0;
 
         $openOrderCount = self::countableOrders()

@@ -3,7 +3,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="font-semibold text-2xl tracking-tight text-slate-900 leading-tight flex flex-wrap items-center gap-3">
                 <span class="tabular-nums">{{ $order->orderNumber() }}</span>
-                @if ($order->slip_number)
+                @if ($order->slipLabel())
                     <span class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-500">{{ $order->slipLabel() }}</span>
                 @endif
             </h2>
@@ -741,6 +741,9 @@
                         {{ __('Print') }}
                     </a>
                     </div>
+
+                    {{-- Split bill: under Direct Print / Print. --}}
+                    @include('orders.partials.split-bill')
                 </div>
 
                 {{-- A standalone advance order only; one added to this slip shows on its own lines. --}}

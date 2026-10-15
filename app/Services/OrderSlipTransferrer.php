@@ -42,6 +42,13 @@ class OrderSlipTransferrer
     {
         $fromLabel = $order->locationLabel();
 
+        // A split slip's bills belong together: move or merge it only as one.
+        if ($order->isSplit() || ($mergeInto && $mergeInto->isSplit())) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'transfer' => __('This slip is split into bills — undo the split first, then move it.'),
+            ]);
+        }
+
         if ($mergeInto) {
             self::guardMerge($order, $mergeInto, $target);
         }
@@ -231,7 +238,7 @@ class OrderSlipTransferrer
     public static function mergeCandidatesFor(Order $order, Space $target): \Illuminate\Support\Collection
     {
         return OrderAppender::findOpenOrdersForTable($target)
-            ->reject(fn (Order $candidate) => $candidate->is($order) || $candidate->merged_into_order_id !== null)
+            ->reject(fn (Order $candidate) => $candidate->is($order) || $candidate->merged_into_order_id !== null || $candidate->isSplit())
             ->values();
     }
 }
