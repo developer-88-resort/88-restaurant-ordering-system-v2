@@ -286,7 +286,7 @@
                     const variantId = item.variantId ?? null;
                     const existing = this.cart.find(line => line.id === item.id && line.variantId === variantId);
                     if (existing) {
-                        existing.qty++;
+                        if (existing.qty < 99) existing.qty++;
                     } else {
                         this.cart.push({ id: item.id, variantId, name: item.name, price: Number(item.price), qty: 1 });
                     }
@@ -310,7 +310,12 @@
                     this.closeVariantPicker();
                 },
                 increment(index) {
-                    if (this.cart[index]) this.cart[index].qty++;
+                    if (this.cart[index] && this.cart[index].qty < 99) this.cart[index].qty++;
+                },
+                setQty(index, value) {
+                    if (!this.cart[index]) return;
+                    const qty = Math.floor(Number(value));
+                    this.cart[index].qty = Number.isFinite(qty) && qty >= 1 ? Math.min(qty, 99) : 1;
                 },
                 decrement(index) {
                     if (!this.cart[index]) return;
@@ -1289,7 +1294,20 @@
                                                         </svg>
                                                     </button>
 
-                                                    <span class="w-8 text-center text-xs font-semibold text-slate-900" x-text="line.qty"></span>
+                                                    {{-- Typed straight in for big numbers; 1–99, like the server allows. --}}
+                                                    <input
+                                                        type="number"
+                                                        inputmode="numeric"
+                                                        min="1"
+                                                        max="99"
+                                                        :value="line.qty"
+                                                        @focus="$event.target.select()"
+                                                        @input="if ($event.target.value !== '') setQty(index, $event.target.value)"
+                                                        @change="setQty(index, $event.target.value); $event.target.value = line.qty"
+                                                        @keydown.enter.prevent="$event.target.blur()"
+                                                        class="mx-0.5 h-7 w-11 rounded-lg border-0 bg-transparent p-0 text-center text-xs font-semibold text-slate-900 focus:bg-slate-50 focus:ring-2 focus:ring-slate-300 [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+                                                        :aria-label="'Quantity of ' + line.name"
+                                                    >
 
                                                     <button
                                                         type="button"
