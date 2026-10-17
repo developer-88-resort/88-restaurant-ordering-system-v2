@@ -17,6 +17,7 @@ import { initSessionGuard } from './lib/session-guard';
 import { initReportSectionRefresh } from './lib/report-section-refresh';
 import { initTabNotifier } from './lib/tab-notifier';
 import { initReportPaginationOnLoad } from './lib/report-pagination';
+import { initReportQuickJump } from './lib/report-quick-jump';
 
 window.Alpine = Alpine;
 
@@ -103,6 +104,9 @@ initTabNotifier();
 
 // Reports: long lists ten at a time, with Prev / Next.
 initReportPaginationOnLoad();
+
+// Reports: "Jump to section" beside the date filter.
+initReportQuickJump();
 
 import Swal from 'sweetalert2';
 

@@ -66,13 +66,34 @@
          this same shared x-date-range-filter component desync Alpine's
          x-for-cloned calendar cells ("wd is not defined"), so this form
          opts out of Turbo and does a full reload on every submit. --}}
-    <form method="GET" action="{{ route('superadmin.reports.index') }}" data-turbo="false" class="mb-6 rounded-2xl border border-slate-200 bg-white p-4">
-        <x-date-range-filter :modern="true"
-            :range="$range"
-            :selected-month="$selectedMonth"
-            :selected-date="$selectedDate"
-            :calendar-month="$calendarMonth"
-        />
+    <form method="GET" action="{{ route('superadmin.reports.index') }}" data-turbo="false" class="mb-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 lg:flex-row lg:items-start lg:justify-between">
+        <div class="min-w-0 flex-1">
+            <x-date-range-filter :modern="true"
+                :range="$range"
+                :selected-month="$selectedMonth"
+                :selected-date="$selectedDate"
+                :calendar-month="$calendarMonth"
+            />
+        </div>
+
+        {{-- Quick actions: every section of this page, one click away
+             (resources/js/lib/report-quick-jump.js builds the list). --}}
+        <div data-report-jump class="relative shrink-0">
+            <button type="button" data-report-jump-button aria-haspopup="true" aria-expanded="false"
+                    class="inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-[#8A3330] hover:text-[#8A3330] lg:w-auto">
+                <span class="inline-flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="h-4 w-4" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12" />
+                    </svg>
+                    {{ __('Jump to section') }}
+                </span>
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="h-3.5 w-3.5 text-slate-400" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                </svg>
+            </button>
+            <div data-report-jump-menu role="menu"
+                 style="display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:40;width:280px;max-height:60vh;overflow-y:auto;padding:4px;background:#fff;border:1px solid #E6DCCF;border-radius:12px;box-shadow:0 24px 50px -20px rgba(55,35,30,.45);"></div>
+        </div>
     </form>
 
     {{-- Stat cards --}}
