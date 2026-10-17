@@ -156,6 +156,12 @@ export default function Index({ conversations, directory, onlineUserIds, activeC
     useEffect(() => {
         const channelName = `chat-inbox.${currentUser.id}`;
         const onInbox = (e) => {
+            // This user just read a thread (here or on another device): only
+            // that row's badge changes.
+            if (e.read) {
+                setConversationList((current) => current.map((c) => (c.id === e.conversation_id ? { ...c, unread_count: e.conversation_unread_count } : c)));
+                return;
+            }
             setConversationList((current) => {
                 const idx = current.findIndex((c) => c.id === e.conversation_id);
                 if (idx === -1) {
@@ -386,6 +392,7 @@ export default function Index({ conversations, directory, onlineUserIds, activeC
                                 <Link
                                     key={c.id}
                                     href={route('chat.show', c.id)}
+                                    onClick={() => setConversationList((current) => current.map((row) => (row.id === c.id ? { ...row, unread_count: 0 } : row)))}
                                     data-turbo="false"
                                     data-turbo-prefetch="false"
                                     className={`flex items-center gap-3 rounded-xl border p-3 transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-[#8A3330] ${isActive ? 'border-slate-200 bg-slate-100/80' : 'border-transparent hover:bg-slate-50'}`}

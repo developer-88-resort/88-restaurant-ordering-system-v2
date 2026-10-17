@@ -274,6 +274,17 @@ class ChatController extends Controller
         $conversation->messages()->whereIn('id', $unreadIds)->update(['read_at' => $now]);
 
         broadcast(new MessageStatusUpdated($conversation->id, $unreadIds->all(), $now->toIso8601String()));
+
+        // The reader's own badges (sidebar, conversation list, browser tab)
+        // drop at once — on every tab and device — instead of waiting for
+        // the next message or reload.
+        broadcast(new ChatInboxUpdated(
+            recipientId: $user->id,
+            conversationId: $conversation->id,
+            senderName: '',
+            preview: '',
+            read: true,
+        ));
     }
 
     /**

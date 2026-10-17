@@ -232,6 +232,16 @@ export function initTabNotifier() {
     };
 
     const onChat = (event) => {
+        if (event.read) {
+            if (state.summary) {
+                state.summary.counts.chat = event.unread_count ?? 0;
+                state.total = state.summary.counts.chat + state.summary.counts.orders + state.summary.counts.kitchen;
+                applyAll();
+            }
+            refreshSoon();
+
+            return;
+        }
         const onThatChat = window.location.pathname === `/chat/${event.conversation_id}`;
         if (!onThatChat && (event.unread_count ?? 0) > (state.summary?.counts.chat ?? 0)) {
             notify('chat', `${event.sender_name ?? 'New message'}: ${event.preview ?? ''}`.trim(), `/chat/${event.conversation_id}`,

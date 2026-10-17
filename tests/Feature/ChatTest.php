@@ -93,6 +93,36 @@ class ChatTest extends TestCase
         $this->assertSame(0, Message::unreadCountForUser($b->id));
     }
 
+    public function test_opening_a_thread_clears_the_readers_own_badges_right_away(): void
+    {
+        $a = User::factory()->create(['role' => UserRole::Staff, 'is_active' => true]);
+        $b = User::factory()->create(['role' => UserRole::Admin, 'is_active' => true]);
+        $c = User::factory()->create(['role' => UserRole::Staff, 'is_active' => true]);
+        $fromA = Conversation::between($a, $b);
+        $fromC = Conversation::between($c, $b);
+
+        $this->actingAs($a)->postJson(route('chat.messages.store', $fromA), ['body' => 'one']);
+        $this->actingAs($a)->postJson(route('chat.messages.store', $fromA), ['body' => 'two']);
+        $this->actingAs($c)->postJson(route('chat.messages.store', $fromC), ['body' => 'hi']);
+
+        Event::fake([ChatInboxUpdated::class]);
+        $this->actingAs($b)->get(route('chat.show', $fromA))->assertOk();
+
+        // To B's own inbox: "read", with B's new totals — A's thread at 0,
+        // C's message still unread.
+        Event::assertDispatched(ChatInboxUpdated::class, function (ChatInboxUpdated $e) use ($b, $fromA) {
+            $payload = $e->broadcastWith();
+
+            return $e->recipientId === $b->id && $e->conversationId === $fromA->id && $e->read
+                && $payload['read'] === true && $payload['unread_count'] === 1 && $payload['conversation_unread_count'] === 0;
+        });
+
+        // Opening an already-read thread sends nothing.
+        Event::fake([ChatInboxUpdated::class]);
+        $this->actingAs($b)->get(route('chat.show', $fromA))->assertOk();
+        Event::assertNotDispatched(ChatInboxUpdated::class);
+    }
+
     public function test_unread_count_for_conversation_is_scoped_to_that_conversation_only(): void
     {
         $a = User::factory()->create(['role' => UserRole::Staff, 'is_active' => true]);
