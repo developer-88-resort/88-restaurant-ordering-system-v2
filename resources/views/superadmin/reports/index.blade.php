@@ -739,6 +739,11 @@
                 <p class="text-xs font-medium text-slate-700">{{ __('Total Discounts') }}</p>
                 <p class="mt-1 text-lg font-semibold text-slate-700">₱{{ number_format($taxSummary['totalDiscounts'], 2) }}</p>
             </div>
+            {{-- Not a discount: the VAT that came off Senior / PWD / Diplomat food. --}}
+            <div class="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
+                <p class="text-xs font-medium text-slate-500">{{ __('SC/PWD VAT Exemption') }}</p>
+                <p class="mt-1 text-lg font-semibold tabular-nums text-slate-900">₱{{ number_format($taxSummary['vatExemptionAmount'], 2) }}</p>
+            </div>
             <div class="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
                 <p class="text-xs font-medium text-slate-500">{{ __('Voided Invoices') }}</p>
                 <p class="mt-1 text-lg font-semibold tabular-nums text-slate-900">{{ $taxSummary['voidedInvoices'] }}</p>
@@ -867,7 +872,7 @@
         <div data-report-section="area-sales" class="animate-fade-slide-up overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm [animation-delay:560ms]">
             <div class="border-b border-slate-100 px-5 py-4">
                 <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ __('Sales by Area') }}</span><x-report-refresh /></h3>
-                <p class="mt-0.5 text-xs text-slate-500">{{ __('Invoices issued in the period, after discounts — adds up to Net Collected. Massage is counted in its own section.') }}</p>
+                <p class="mt-0.5 text-xs text-slate-500">{{ __('Invoices issued in the period: Gross − discounts − SC/PWD VAT exemption = Net Collected, the same figures as the receipts and the Tax & Discount cards. Massage is counted in its own section.') }}</p>
             </div>
             @if ($areaSales->isEmpty())
                 <p class="px-6 py-8 text-center text-sm text-slate-500">{{ __('No area sales for this period.') }}</p>
@@ -880,6 +885,7 @@
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Orders') }}</th>
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Gross') }}</th>
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Less discounts') }}</th>
+                                <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Less SC/PWD VAT exemption') }}</th>
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Net Collected') }}</th>
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">%</th>
                             </tr>
@@ -890,7 +896,8 @@
                                     <td class="px-5 py-3 text-sm font-bold text-slate-900">{{ $area->area_name }}</td>
                                     <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $area->order_count }}</td>
                                     <td class="px-5 py-3 text-center text-sm text-slate-600">₱{{ number_format($area->gross_sales, 2) }}</td>
-                                    <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $area->less > 0 ? '−₱'.number_format($area->less, 2) : '—' }}</td>
+                                    <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $area->discounts > 0 ? '−₱'.number_format($area->discounts, 2) : '—' }}</td>
+                                    <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $area->vat_exemption > 0 ? '−₱'.number_format($area->vat_exemption, 2) : '—' }}</td>
                                     <td class="px-5 py-3 text-center text-sm font-bold text-slate-900">₱{{ number_format($area->total_revenue, 2) }}</td>
                                     <td class="px-5 py-3 text-center">
                                         <div class="flex items-center justify-center gap-2">
@@ -908,7 +915,8 @@
                                 <td class="px-5 py-3 text-sm font-semibold uppercase tracking-[0.08em] text-slate-900">{{ __('Total') }}</td>
                                 <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">{{ $areaSales->sum('order_count') }}</td>
                                 <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">₱{{ number_format($areaSales->sum('gross_sales'), 2) }}</td>
-                                <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">−₱{{ number_format($areaSales->sum('less'), 2) }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">−₱{{ number_format($areaSales->sum('discounts'), 2) }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">−₱{{ number_format($areaSales->sum('vat_exemption'), 2) }}</td>
                                 <td class="px-5 py-3 text-center text-base font-semibold text-slate-700">₱{{ number_format($areaSales->sum('total_revenue'), 2) }}</td>
                                 <td></td>
                             </tr>

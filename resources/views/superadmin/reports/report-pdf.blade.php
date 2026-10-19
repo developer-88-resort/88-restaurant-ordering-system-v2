@@ -399,6 +399,10 @@
                 <div class="stat-value revenue">&#8369;{{ number_format($taxSummary['totalDiscounts'], 2) }}</div>
             </td>
             <td>
+                <div class="stat-label">{{ __('SC/PWD VAT Exemption') }}</div>
+                <div class="stat-value">&#8369;{{ number_format($taxSummary['vatExemptionAmount'], 2) }}</div>
+            </td>
+            <td>
                 <div class="stat-label">{{ __('Service Charges') }}</div>
                 <div class="stat-value">&#8369;{{ number_format($taxSummary['serviceCharges'], 2) }}</div>
             </td>
@@ -497,13 +501,13 @@
     @endif
 
     <h3>{{ __('Sales by Area') }}</h3>
-    <p class="empty">{{ __('Invoices issued in the period, after discounts — adds up to Net Collected. Massage is counted in its own section.') }}</p>
+    <p class="empty">{{ __('Invoices issued in the period: Gross − discounts − SC/PWD VAT exemption = Net Collected. Massage is counted in its own section.') }}</p>
     @if ($areaSales->isEmpty())
         <p class="empty">{{ __('No area sales for this period.') }}</p>
     @else
         <table class="data">
             <thead>
-                <tr><th>{{ __('Area') }}</th><th class="right">{{ __('Orders') }}</th><th class="right">{{ __('Gross') }}</th><th class="right">{{ __('Less discounts') }}</th><th class="right">{{ __('Net Collected') }}</th><th class="right percent-col">%</th></tr>
+                <tr><th>{{ __('Area') }}</th><th class="right">{{ __('Orders') }}</th><th class="right">{{ __('Gross') }}</th><th class="right">{{ __('Less discounts') }}</th><th class="right">{{ __('Less SC/PWD VAT exemption') }}</th><th class="right">{{ __('Net Collected') }}</th><th class="right percent-col">%</th></tr>
             </thead>
             <tbody>
                 @foreach ($areaSales as $area)
@@ -511,7 +515,8 @@
                         <td>{{ $area->area_name }}</td>
                         <td class="right">{{ $area->order_count }}</td>
                         <td class="right">&#8369;{{ number_format($area->gross_sales, 2) }}</td>
-                        <td class="right">{{ $area->less > 0 ? '-'.number_format($area->less, 2) : '—' }}</td>
+                        <td class="right">{{ $area->discounts > 0 ? '-'.number_format($area->discounts, 2) : '—' }}</td>
+                        <td class="right">{{ $area->vat_exemption > 0 ? '-'.number_format($area->vat_exemption, 2) : '—' }}</td>
                         <td class="right">&#8369;{{ number_format($area->total_revenue, 2) }}</td>
                         <td class="right">{{ number_format($area->percent, 0) }}%</td>
                     </tr>
@@ -520,7 +525,8 @@
                     <td><strong>{{ __('Total') }}</strong></td>
                     <td class="right"><strong>{{ $areaSales->sum('order_count') }}</strong></td>
                     <td class="right"><strong>&#8369;{{ number_format($areaSales->sum('gross_sales'), 2) }}</strong></td>
-                    <td class="right"><strong>-{{ number_format($areaSales->sum('less'), 2) }}</strong></td>
+                    <td class="right"><strong>-{{ number_format($areaSales->sum('discounts'), 2) }}</strong></td>
+                    <td class="right"><strong>-{{ number_format($areaSales->sum('vat_exemption'), 2) }}</strong></td>
                     <td class="right"><strong>&#8369;{{ number_format($areaSales->sum('total_revenue'), 2) }}</strong></td>
                     <td></td>
                 </tr>

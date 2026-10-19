@@ -296,6 +296,13 @@ class ReportController extends Controller
                 DB::raw("COALESCE(areas.name, '".__('Takeout (no table)')."') as area_name"),
                 DB::raw('COUNT(*) as order_count'),
                 DB::raw('SUM(order_invoice_snapshots.gross_sales) as gross_sales'),
+                // The invoice's own figures, the same ones the receipt prints
+                // and the Tax & Discount cards add up: a discount, and — for
+                // Senior / PWD / Diplomat — the VAT that came off the eligible
+                // food, which is not a discount. (Gross − due used to put both
+                // in "Less discounts", ₱7.50 more than the cards on 2026-10-18.)
+                DB::raw('SUM(order_invoice_snapshots.discount_amount) as discounts'),
+                DB::raw('SUM(order_invoice_snapshots.vat_exemption_amount) as vat_exemption'),
                 DB::raw('SUM(order_invoice_snapshots.total_amount_due) as total_revenue'),
             )
             ->groupBy('area_name')
@@ -303,7 +310,10 @@ class ReportController extends Controller
             ->get()
             ->map(function ($row) {
                 $row->gross_sales = (float) $row->gross_sales;
+                $row->discounts = (float) $row->discounts;
+                $row->vat_exemption = (float) $row->vat_exemption;
                 $row->total_revenue = (float) $row->total_revenue;
+                // Kept for older callers: everything between gross and due.
                 $row->less = round($row->gross_sales - $row->total_revenue, 2);
 
                 return $row;
@@ -1035,6 +1045,9 @@ class ReportController extends Controller
             'netAmountCollected' => (clone $activeSnapshots)->sum('total_amount_due'),
             'vatableSales' => (clone $activeSnapshots)->sum('vatable_sales'),
             'vatExemptSales' => (clone $activeSnapshots)->sum('vat_exempt_sales'),
+            // The VAT that came off Senior / PWD / Diplomat food — its own line,
+            // never part of Total Discounts (same figure as the receipts).
+            'vatExemptionAmount' => (float) (clone $activeSnapshots)->sum('vat_exemption_amount'),
             'zeroRatedSales' => (clone $activeSnapshots)->sum('zero_rated_sales'),
             'vatAmount' => (clone $activeSnapshots)->sum('vat_amount'),
             // One bucket per kind of discount the resort actually gives, and

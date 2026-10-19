@@ -57,7 +57,7 @@ class ReportAreaSalesTest extends TestCase
         $this->assertSame(250.0, $areas['Takeout (no table)']->total_revenue);
         $this->assertSame(100.0, round((float) $response->viewData('areaSales')->sum('percent'), 1));
 
-        $response->assertSee('adds up to Net Collected');
+        $response->assertSee('= Net Collected', false);
         $this->get(route('superadmin.reports.pdf', ['range' => 'today']))->assertOk();
     }
 
