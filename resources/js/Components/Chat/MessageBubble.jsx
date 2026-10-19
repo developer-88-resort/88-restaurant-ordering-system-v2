@@ -12,7 +12,10 @@ import { useRef, useState } from 'react';
 const formatTime = (iso) =>
     iso ? new Date(iso).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '';
 
-export default function MessageBubble({ message, isOwn, statusLabel, seenByUser, emojiBodies, onReact, onReply, onJumpTo, onEdit }) {
+// onOpenImage(messageId): the chat page opens the photo in its own viewer,
+// which can step to the conversation's other photos; without it the bubble
+// opens just this one.
+export default function MessageBubble({ message, isOwn, statusLabel, seenByUser, emojiBodies, onReact, onReply, onJumpTo, onEdit, onOpenImage }) {
     const t = useTranslation();
     const pieces = message.body ? splitTextAndEmoji(message.body, emojiBodies) : [];
     const [showPicker, setShowPicker] = useState(false);
@@ -83,7 +86,7 @@ export default function MessageBubble({ message, isOwn, statusLabel, seenByUser,
                         {attachment && (isImageAttachment ? (
                             <button
                                 type="button"
-                                onClick={() => setShowImage(true)}
+                                onClick={() => (onOpenImage ? onOpenImage(message.id) : setShowImage(true))}
                                 className={`block w-full cursor-zoom-in overflow-hidden rounded-lg ${message.body ? 'mb-1' : ''}`}
                             >
                                 <img src={attachment.url} alt={attachment.name} className="max-h-64 w-full object-cover" />

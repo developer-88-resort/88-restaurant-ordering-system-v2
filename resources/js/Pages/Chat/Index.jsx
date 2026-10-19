@@ -2,6 +2,7 @@ import Avatar from '@/Components/Avatar';
 import Emoji from '@/Components/Chat/Emoji';
 import EmojiPicker from '@/Components/Chat/EmojiPicker';
 import MessageBubble from '@/Components/Chat/MessageBubble';
+import ImageLightbox from '@/Components/Chat/ImageLightbox';
 import NewChatPicker from '@/Components/Chat/NewChatPicker';
 import TypingBubble from '@/Components/Chat/TypingBubble';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
@@ -32,6 +33,8 @@ export default function Index({ conversations, directory, onlineUserIds, activeC
     const [search, setSearch] = useState('');
     const [showPicker, setShowPicker] = useState(false);
     const [messages, setMessages] = useState(activeConversation?.messages ?? []);
+    // The open photo viewer: which of this conversation's photos is showing.
+    const [viewerIndex, setViewerIndex] = useState(null);
     const [hasMore, setHasMore] = useState(activeConversation?.has_more ?? false);
     const [body, setBody] = useState('');
     const [sending, setSending] = useState(false);
@@ -192,6 +195,12 @@ export default function Index({ conversations, directory, onlineUserIds, activeC
         turboCleanup(cleanup);
         return cleanup;
     }, [currentUser.id, activeConversation?.id]);
+
+    // Every photo of the open conversation, oldest first — what the viewer
+    // steps through with its ‹ › buttons.
+    const conversationImages = useMemo(() => messages
+        .filter((m) => m.attachment?.mime?.startsWith('image/'))
+        .map((m) => ({ id: m.id, url: m.attachment.url, name: m.attachment.name })), [messages]);
 
     const filteredConversations = useMemo(() => {
         const term = search.trim().toLowerCase();
@@ -469,9 +478,18 @@ export default function Index({ conversations, directory, onlineUserIds, activeC
                                         onReply={setReplyingTo}
                                         onJumpTo={handleJumpTo}
                                         onEdit={handleEditMessage}
+                                        onOpenImage={(messageId) => setViewerIndex(conversationImages.findIndex((image) => image.id === messageId))}
                                     />
                                 ))}
                                 </AnimatePresence>
+                                {viewerIndex !== null && viewerIndex >= 0 && (
+                                    <ImageLightbox
+                                        images={conversationImages}
+                                        index={viewerIndex}
+                                        onIndexChange={setViewerIndex}
+                                        onClose={() => setViewerIndex(null)}
+                                    />
+                                )}
                                 {partnerTyping && <TypingBubble user={activeConversation.other_user} />}
                             </div>
 
