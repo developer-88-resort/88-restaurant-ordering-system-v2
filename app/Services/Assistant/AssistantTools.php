@@ -25,6 +25,7 @@ use App\Models\Quotation;
 use App\Models\Setting;
 use App\Models\Space;
 use App\Models\User;
+use App\Support\CurrentDepartment;
 use Carbon\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -32,8 +33,10 @@ use Illuminate\Support\Facades\DB;
  * What the assistant (Mochi, the floating chat of a Superadmin or Admin)
  * can look up and do, as Gemini function declarations plus their
  * server-side handlers. allowedFor() limits an Admin to what their own
- * pages show: Reports (sales, best sellers, Massage totals) plus their
- * department's pages; accounts and system status stay Superadmin-only.
+ * pages show: Reports (sales, best sellers, Massage and Minibar totals) plus
+ * their POS's pages; accounts and system status stay Superadmin-only.
+ * Orders, menu, spaces and the kitchen are the current POS's
+ * (App\Support\CurrentDepartment), like every other page.
  *
  * Look-ups run straight away and only read. Actions never run from here:
  * they come back as a proposal the user confirms in the chat
@@ -52,12 +55,25 @@ class AssistantTools
             return array_column(self::declarations(), 'name');
         }
 
-        // Reports is open to every Admin and shows these for both departments.
-        $tools = ['sales_summary', 'sales_compare', 'best_sellers', 'massage_summary', 'account_charges', 'open_page'];
-        if ($user->worksIn(Department::Restaurant)) {
-            array_push($tools, 'list_orders', 'get_order', 'menu_items', 'spaces_status', 'quotations', 'kitchen_queue', 'market_prices', 'set_menu_item_availability');
+        // Reports is open to every Admin and shows these for every POS; the
+        // ordering tools work on their own POS.
+        $tools = ['sales_summary', 'sales_compare', 'best_sellers', 'massage_summary', 'account_charges', 'open_page',
+            'list_orders', 'get_order', 'menu_items', 'spaces_status', 'quotations', 'kitchen_queue', 'set_menu_item_availability'];
+        if (CurrentDepartment::orRestaurant() === Department::Restaurant) {
+            $tools[] = 'market_prices';
         }
-        if ($user->worksIn(Department::Services)) {
+        // The POS have no Quotations; Massage and Cosmetics no Kitchen either.
+        if (CurrentDepartment::orRestaurant()->isPos()) {
+            $tools = array_values(array_diff($tools, ['quotations']));
+        }
+        if (! CurrentDepartment::orRestaurant()->hasKitchen()) {
+            $tools = array_values(array_diff($tools, ['kitchen_queue']));
+        }
+        // Massage takes its orders on its own pages (massage_orders), with
+        // its own services: the ordering system's orders and menu are empty
+        // there.
+        if (CurrentDepartment::orRestaurant() === Department::Massage) {
+            $tools = array_values(array_diff($tools, ['list_orders', 'get_order', 'menu_items', 'spaces_status', 'set_menu_item_availability']));
             $tools[] = 'set_massage_service_availability';
         }
 
@@ -85,24 +101,27 @@ class AssistantTools
         }
 
         $superadmin = $user->role === UserRole::Superadmin;
-        $restaurant = $user->worksIn(Department::Restaurant);
-        $services = $user->worksIn(Department::Services);
+        // Weigh & Order and Promotions are the restaurant's alone.
+        $restaurant = CurrentDepartment::orRestaurant() === Department::Restaurant;
+        // No Quotations on the POS, no Kitchen on Massage or Cosmetics;
+        // Massage has its own Overview, orders and services pages.
+        $pos = CurrentDepartment::orRestaurant()->isPos();
+        $kitchen = CurrentDepartment::orRestaurant()->hasKitchen();
+        $massage = CurrentDepartment::orRestaurant() === Department::Massage;
+        $cosmetics = CurrentDepartment::orRestaurant() === Department::Cosmetics;
 
         return array_filter([
-            'overview' => $restaurant ? ['Overview', 'superadmin.dashboard'] : null,
-            'order_management' => $restaurant ? ['Order Management', 'orders.index'] : null,
-            'new_order' => $restaurant ? ['New Order', 'orders.create'] : null,
-            'kitchen' => $restaurant ? ['Kitchen', 'kitchen.index'] : null,
-            'quotations' => $restaurant ? ['Quotations', 'quotations.index'] : null,
-            'spaces' => $restaurant ? ['Spaces', 'spaces.index'] : null,
-            'menu_management' => $restaurant ? ['Menu Management', 'menu-items.index'] : null,
+            'overview' => $massage ? ['Overview', 'massage.dashboard'] : ['Overview', 'superadmin.dashboard'],
+            'order_management' => $massage ? ['Massage Orders', 'massage.orders.index'] : ($cosmetics ? ['Cosmetics Orders', 'orders.index'] : ['Order Management', 'orders.index']),
+            'new_order' => $massage ? ['New Massage Order', 'massage.orders.create'] : ['New Order', 'orders.create'],
+            'kitchen' => $kitchen ? ['Kitchen', 'kitchen.index'] : null,
+            'quotations' => $pos ? null : ['Quotations', 'quotations.index'],
+            'spaces' => $massage || $cosmetics ? null : ['Spaces', 'spaces.index'],
+            'menu_management' => $massage ? ['Massage Services', 'massage.services.index'] : ($cosmetics ? ['Products', 'menu-items.index'] : ['Menu Management', 'menu-items.index']),
             'market_prices' => $restaurant ? ['Daily Market Prices', 'weigh.prices.index'] : null,
             'promotions' => $restaurant ? ['Promotions & Banners', 'superadmin.promotions.index'] : null,
             'reports' => ['Reports', 'superadmin.reports.index'],
             'chat' => ['Chat', 'chat.index'],
-            'massage_overview' => $services ? ['Massage Overview', 'massage.dashboard'] : null,
-            'massage_orders' => $services ? ['Massage Orders', 'massage.orders.index'] : null,
-            'massage_services' => $services ? ['Massage Services', 'massage.services.index'] : null,
             'user_management' => $superadmin ? ['User Management', 'superadmin.users.index'] : null,
             'audit_logs' => $superadmin ? ['Audit Logs', 'superadmin.audit-logs.index'] : null,
             'settings' => $superadmin ? ['Settings', 'superadmin.settings.edit'] : null,
@@ -119,7 +138,7 @@ class AssistantTools
         $pages = array_keys(self::pagesFor($user ?? auth()->user())) ?: ['reports'];
 
         return [
-            ['name' => 'sales_summary', 'description' => 'Restaurant sales for a period: paid orders and revenue (as on Reports), money collected by payment method, open/unpaid and cancelled orders, plus the Massage department total.', 'parameters' => ['type' => 'OBJECT', 'properties' => ['period' => $period]]],
+            ['name' => 'sales_summary', 'description' => 'Restaurant sales for a period: paid orders and revenue (as on Reports), money collected by payment method, open/unpaid and cancelled orders, plus the Massage, Minibar and Cosmetics POS totals.', 'parameters' => ['type' => 'OBJECT', 'properties' => ['period' => $period]]],
             ['name' => 'list_orders', 'description' => 'Restaurant orders (slips), newest first, at most 20. Filter by status, payment, period or a search word (order number, table, customer, staff).', 'parameters' => ['type' => 'OBJECT', 'properties' => [
                 'status' => ['type' => 'STRING', 'description' => 'pending, preparing, ready, served, completed, cancelled, open (not completed or cancelled)'],
                 'payment' => ['type' => 'STRING', 'description' => 'unpaid, paid or voided. For "unpaid orders" use payment=unpaid with NO status and NO period: an unpaid order can be of any day and even marked Completed.'],
@@ -135,8 +154,8 @@ class AssistantTools
                 'availability' => ['type' => 'STRING', 'description' => 'available, out_of_stock, seasonal, hidden'],
             ]]],
             ['name' => 'spaces_status', 'description' => 'Tables/spaces: how many are available, occupied, reserved, under maintenance, and which are occupied.', 'parameters' => ['type' => 'OBJECT', 'properties' => (object) []]],
-            ['name' => 'massage_summary', 'description' => 'Massage department for a period: paid orders and revenue, unpaid, services sold, and its services with prices and availability.', 'parameters' => ['type' => 'OBJECT', 'properties' => ['period' => $period]]],
-            ['name' => 'sales_compare', 'description' => 'Compare sales of two periods (e.g. today vs yesterday, this_week vs last_week): restaurant and Massage revenue and paid orders, with the change in pesos and percent.', 'parameters' => ['type' => 'OBJECT', 'properties' => [
+            ['name' => 'massage_summary', 'description' => 'Massage POS for a period: paid orders and revenue, unpaid, services sold, and its services (its menu) with prices and availability.', 'parameters' => ['type' => 'OBJECT', 'properties' => ['period' => $period]]],
+            ['name' => 'sales_compare', 'description' => 'Compare sales of two periods (e.g. today vs yesterday, this_week vs last_week): restaurant, Massage, Minibar and Cosmetics revenue and paid orders, with the change in pesos and percent.', 'parameters' => ['type' => 'OBJECT', 'properties' => [
                 'period' => $period,
                 'compare_to' => $period,
             ], 'required' => ['period', 'compare_to']]],
@@ -181,7 +200,7 @@ class AssistantTools
             'best_sellers' => self::bestSellers($args) + ['_links' => [self::pageLink('reports')]],
             'menu_items' => self::menuItems($args),
             'spaces_status' => self::spacesStatus() + ['_links' => [self::pageLink('spaces')]],
-            'massage_summary' => self::massageSummary($args) + ['_links' => [self::pageLink('massage_overview') ?? self::pageLink('reports')]],
+            'massage_summary' => self::massageSummary($args) + ['_links' => [self::pageLink('reports')]],
             'quotations' => self::quotations($args),
             'kitchen_queue' => self::kitchenQueue() + ['_links' => [self::pageLink('kitchen')]],
             'market_prices' => self::marketPrices($args) + ['_links' => [self::pageLink('market_prices')]],
@@ -290,7 +309,7 @@ class AssistantTools
     protected static function salesSummary(array $args): array
     {
         [$start, $end, $label] = self::period($args['period'] ?? null);
-        $orders = ReportController::countableOrders()->whereBetween('created_at', [$start, $end]);
+        $orders = ReportController::countableOrders()->inDepartment(Department::Restaurant)->whereBetween('created_at', [$start, $end]);
         $paid = (clone $orders)->where('payment_status', PaymentStatus::Paid);
 
         $byMethod = OrderPayment::where('status', OrderPaymentStatus::Recorded->value)
@@ -299,7 +318,9 @@ class AssistantTools
             ->groupBy(fn (OrderPayment $payment) => $payment->payment_method->label())
             ->map(fn ($payments) => ['count' => $payments->count(), 'amount' => self::money($payments->sum('amount'))]);
 
-        $massagePaid = MassageOrder::where('status', MassageOrderStatus::Paid)->whereBetween('paid_at', [$start, $end]);
+        $massage = self::posPaid(Department::Massage, $start, $end);
+        $minibar = self::posPaid(Department::Minibar, $start, $end);
+        $cosmetics = self::posPaid(Department::Cosmetics, $start, $end);
 
         return [
             'period' => $label,
@@ -310,8 +331,12 @@ class AssistantTools
             'restaurant_open_unpaid_orders' => (clone $orders)->where('status', '!=', 'cancelled')->where('payment_status', '!=', PaymentStatus::Paid)->count(),
             'restaurant_cancelled_orders' => (clone $orders)->where('status', 'cancelled')->count(),
             'collected_by_payment_method' => $byMethod,
-            'massage_paid_orders' => (clone $massagePaid)->count(),
-            'massage_revenue' => self::money((clone $massagePaid)->sum('total_amount')),
+            'massage_paid_orders' => $massage['orders'],
+            'massage_revenue' => self::money($massage['revenue']),
+            'minibar_paid_orders' => $minibar['orders'],
+            'minibar_revenue' => self::money($minibar['revenue']),
+            'cosmetics_paid_orders' => $cosmetics['orders'],
+            'cosmetics_revenue' => self::money($cosmetics['revenue']),
             'note' => 'Revenue = paid orders created in the period, gross before discounts (same as Reports).',
         ];
     }
@@ -474,6 +499,30 @@ class AssistantTools
         ];
     }
 
+    /**
+     * Paid orders and revenue of one POS in a period (as on Reports). For
+     * Massage, the old massage orders from before it had its own POS too.
+     *
+     * @return array{orders: int, revenue: float}
+     */
+    protected static function posPaid(Department $department, Carbon $start, Carbon $end): array
+    {
+        $paid = ReportController::countableOrders()->inDepartment($department)
+            ->whereBetween('created_at', [$start, $end])
+            ->where('payment_status', PaymentStatus::Paid);
+
+        $orders = (clone $paid)->count();
+        $revenue = (float) (clone $paid)->sum('total_amount');
+
+        if ($department === Department::Massage) {
+            $legacy = MassageOrder::where('status', MassageOrderStatus::Paid)->whereBetween('paid_at', [$start, $end]);
+            $orders += (clone $legacy)->count();
+            $revenue += (float) (clone $legacy)->sum('total_amount');
+        }
+
+        return ['orders' => $orders, 'revenue' => $revenue];
+    }
+
     /** One to three orders: a button to open each; more: Order Management. */
     protected static function orderLinks($orders): array
     {
@@ -486,15 +535,21 @@ class AssistantTools
     protected static function totals(?string $period): array
     {
         [$start, $end, $label] = self::period($period);
-        $paid = ReportController::countableOrders()->whereBetween('created_at', [$start, $end])->where('payment_status', PaymentStatus::Paid);
-        $massage = MassageOrder::where('status', MassageOrderStatus::Paid)->whereBetween('paid_at', [$start, $end]);
+        $restaurant = self::posPaid(Department::Restaurant, $start, $end);
+        $massage = self::posPaid(Department::Massage, $start, $end);
+        $minibar = self::posPaid(Department::Minibar, $start, $end);
+        $cosmetics = self::posPaid(Department::Cosmetics, $start, $end);
 
         return [
             'label' => $label,
-            'restaurant' => (float) (clone $paid)->sum('total_amount'),
-            'restaurant_orders' => (clone $paid)->count(),
-            'massage' => (float) (clone $massage)->sum('total_amount'),
-            'massage_orders' => (clone $massage)->count(),
+            'restaurant' => $restaurant['revenue'],
+            'restaurant_orders' => $restaurant['orders'],
+            'massage' => $massage['revenue'],
+            'massage_orders' => $massage['orders'],
+            'minibar' => $minibar['revenue'],
+            'minibar_orders' => $minibar['orders'],
+            'cosmetics' => $cosmetics['revenue'],
+            'cosmetics_orders' => $cosmetics['orders'],
         ];
     }
 
@@ -512,6 +567,8 @@ class AssistantTools
             'compared_to' => $b['label'],
             'restaurant' => ['revenue' => self::money($a['restaurant']), 'paid_orders' => $a['restaurant_orders'], 'before' => self::money($b['restaurant']), 'before_paid_orders' => $b['restaurant_orders']] + $change($a['restaurant'], $b['restaurant']),
             'massage' => ['revenue' => self::money($a['massage']), 'paid_orders' => $a['massage_orders'], 'before' => self::money($b['massage']), 'before_paid_orders' => $b['massage_orders']] + $change($a['massage'], $b['massage']),
+            'minibar' => ['revenue' => self::money($a['minibar']), 'paid_orders' => $a['minibar_orders'], 'before' => self::money($b['minibar']), 'before_paid_orders' => $b['minibar_orders']] + $change($a['minibar'], $b['minibar']),
+            'cosmetics' => ['revenue' => self::money($a['cosmetics']), 'paid_orders' => $a['cosmetics_orders'], 'before' => self::money($b['cosmetics']), 'before_paid_orders' => $b['cosmetics_orders']] + $change($a['cosmetics'], $b['cosmetics']),
             'note' => 'A period that is not over yet (e.g. today) is compared as it stands now.',
         ];
     }
@@ -618,7 +675,9 @@ class AssistantTools
             'settled' => $payment->settlementLabel(),
         ];
 
-        $all = $restaurant->map(fn ($payment) => $row($payment, 'Restaurant'))->concat($massage->map(fn ($payment) => $row($payment, 'Massage')));
+        // Each order's own POS; the old massage payments are Massage's.
+        $all = $restaurant->map(fn ($payment) => $row($payment, ($payment->order?->department ?? Department::Restaurant)->label()))
+            ->concat($massage->map(fn ($payment) => $row($payment, Department::Massage->label())));
 
         return [
             'period' => $label,
@@ -640,33 +699,26 @@ class AssistantTools
     {
         $alerts = [];
 
-        if ($user->worksIn(Department::Restaurant)) {
-            // The Kitchen display's slips; Pending is its first lane.
-            $kitchen = self::kitchenSlips();
+        // This POS's own (App\Support\CurrentDepartment).
+        // The Kitchen display's slips; Pending is its first lane.
+        $kitchen = self::kitchenSlips();
 
-            $pending = $kitchen->where('status', OrderStatus::Pending)->count();
-            if ($pending > 0) {
-                $alerts[] = ['key' => 'pending-'.$pending, 'text' => trans_choice('{1} There is 1 pending order.|[2,*] There are :count pending orders.', $pending, ['count' => $pending]), 'question' => __('Which orders are pending right now?')];
-            }
-
-            if ($kitchen->isNotEmpty()) {
-                $alerts[] = ['key' => 'kitchen-'.$kitchen->count(), 'text' => trans_choice('{1} There is 1 slip in the kitchen.|[2,*] There are :count slips in the kitchen.', $kitchen->count(), ['count' => $kitchen->count()]), 'question' => __('What slips are in the kitchen right now?')];
-            }
-
-            $unpaid = ReportController::countableOrders()
-                ->where('status', '!=', OrderStatus::Cancelled)
-                ->where('payment_status', PaymentStatus::Unpaid)
-                ->count();
-            if ($unpaid > 0) {
-                $alerts[] = ['key' => 'unpaid-'.$unpaid, 'text' => trans_choice('{1} There is 1 unpaid order.|[2,*] There are :count unpaid orders.', $unpaid, ['count' => $unpaid]), 'question' => __('Which orders are unpaid? Include every status and day.')];
-            }
+        $pending = $kitchen->where('status', OrderStatus::Pending)->count();
+        if ($pending > 0) {
+            $alerts[] = ['key' => 'pending-'.$pending, 'text' => trans_choice('{1} There is 1 pending order.|[2,*] There are :count pending orders.', $pending, ['count' => $pending]), 'question' => __('Which orders are pending right now?')];
         }
 
-        if ($user->worksIn(Department::Services)) {
-            $unpaid = MassageOrder::where('status', MassageOrderStatus::Pending)->count();
-            if ($unpaid > 0) {
-                $alerts[] = ['key' => 'massage-unpaid-'.$unpaid, 'text' => trans_choice('{1} There is 1 unpaid Massage order.|[2,*] There are :count unpaid Massage orders.', $unpaid, ['count' => $unpaid]), 'question' => __('Which Massage orders are still unpaid?')];
-            }
+        // Massage and Cosmetics have no Kitchen to point to.
+        if ($kitchen->isNotEmpty() && CurrentDepartment::orRestaurant()->hasKitchen()) {
+            $alerts[] = ['key' => 'kitchen-'.$kitchen->count(), 'text' => trans_choice('{1} There is 1 slip in the kitchen.|[2,*] There are :count slips in the kitchen.', $kitchen->count(), ['count' => $kitchen->count()]), 'question' => __('What slips are in the kitchen right now?')];
+        }
+
+        $unpaid = ReportController::countableOrders()
+            ->where('status', '!=', OrderStatus::Cancelled)
+            ->where('payment_status', PaymentStatus::Unpaid)
+            ->count();
+        if ($unpaid > 0) {
+            $alerts[] = ['key' => 'unpaid-'.$unpaid, 'text' => trans_choice('{1} There is 1 unpaid order.|[2,*] There are :count unpaid orders.', $unpaid, ['count' => $unpaid]), 'question' => __('Which orders are unpaid? Include every status and day.')];
         }
 
         return $alerts;

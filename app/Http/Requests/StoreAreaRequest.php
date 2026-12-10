@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreAreaRequest extends FormRequest
@@ -17,7 +18,7 @@ class StoreAreaRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'name' => ['required', 'string', 'max:100', 'unique:areas,name'],
+            'name' => ['required', 'string', 'max:100', CurrentDepartment::unique('areas', 'name')],
             'sort_order' => ['nullable', 'integer', 'min:0'],
         ];
     }

@@ -9,6 +9,7 @@ import { kitchenCancelDialog, kitchenBoardUpdated } from './lib/kitchen-cancel-d
 import { kitchenDirectPrint } from './lib/kitchen-direct-print';
 import { ordersBrowser } from './lib/orders-browser';
 import { massageOrderForm } from './lib/massage-order';
+import { departmentChannel } from './lib/department-channel';
 import { kitchenSlipDiscount } from './lib/kitchen-slip-discount';
 import { confirmOrderBeforePlacing } from './lib/order-confirm';
 import { confirmAction, showFlashAlert } from './lib/flash-alert';
@@ -17,6 +18,7 @@ import { initSessionGuard } from './lib/session-guard';
 import { initReportSectionRefresh } from './lib/report-section-refresh';
 import { initTabNotifier } from './lib/tab-notifier';
 import { initReportPaginationOnLoad } from './lib/report-pagination';
+import { initReportQuickJump } from './lib/report-quick-jump';
 import { initAssistantWidget } from './lib/assistant-widget';
 
 window.Alpine = Alpine;
@@ -31,6 +33,9 @@ Alpine.data('kitchenSlipDiscount', kitchenSlipDiscount);
 // Called from the Kitchen Display's x-init Echo listener (a bare global
 // there, like turboCleanup below).
 window.kitchenBoardUpdated = kitchenBoardUpdated;
+
+// For the Blade pages' inline Echo listeners: this POS's own channel.
+window.departmentChannel = departmentChannel;
 
 // x-persist="{ key: 'unique-name', paths: ['someArray', 'someFlag'] }"
 // Narrow counterpart to draft-persistence.js's generic <form data-draft-key>
@@ -105,6 +110,9 @@ initTabNotifier();
 
 // Reports: long lists show their first ten records, with Show all / Show less.
 initReportPaginationOnLoad();
+
+// Reports: "Jump to section" beside the date filter.
+initReportQuickJump();
 
 import Swal from 'sweetalert2';
 

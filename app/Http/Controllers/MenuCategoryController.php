@@ -2,9 +2,12 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\Cuisine;
+use App\Enums\Department;
 use App\Http\Requests\StoreMenuCategoryRequest;
 use App\Http\Requests\UpdateMenuCategoryRequest;
 use App\Models\MenuCategory;
+use App\Support\CurrentDepartment;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -26,6 +29,7 @@ class MenuCategoryController extends Controller
             'categories' => $categories,
             'showArchived' => $showArchived,
             'archivedCount' => MenuCategory::onlyTrashed()->count(),
+            'cuisineOptions' => $this->cuisineOptions(),
         ]);
     }
 
@@ -34,12 +38,22 @@ class MenuCategoryController extends Controller
         return Inertia::render('MenuCategories/Create', [
             'existingCategories' => MenuCategory::orderBy('sort_order')->orderBy('name')->get(),
             'nextSortOrder' => MenuCategory::max('sort_order') + 1,
+            'cuisineOptions' => $this->cuisineOptions(),
         ]);
+    }
+
+    /**
+     * Filipino / Korean / Others, for Reports' Sales by Cuisine — the
+     * restaurant's menu only; a POS's categories don't get the choice.
+     */
+    protected function cuisineOptions(): ?array
+    {
+        return CurrentDepartment::orRestaurant() === Department::Restaurant ? Cuisine::options() : null;
     }
 
     public function store(StoreMenuCategoryRequest $request): RedirectResponse
     {
-        $data = $request->validated();
+        $data = array_filter($request->validated(), fn ($value, $key) => $key !== 'cuisine' || $value !== null, ARRAY_FILTER_USE_BOTH);
         $data['is_active'] = $request->boolean('is_active', true);
 
         MenuCategory::create($data);
@@ -56,12 +70,14 @@ class MenuCategoryController extends Controller
                 ->orderBy('sort_order')
                 ->orderBy('name')
                 ->get(),
+            'cuisineOptions' => $this->cuisineOptions(),
         ]);
     }
 
     public function update(UpdateMenuCategoryRequest $request, MenuCategory $menuCategory): RedirectResponse
     {
-        $data = $request->validated();
+        // No cuisine sent (a POS's category): it keeps the one it has.
+        $data = array_filter($request->validated(), fn ($value, $key) => $key !== 'cuisine' || $value !== null, ARRAY_FILTER_USE_BOTH);
         $data['is_active'] = $request->boolean('is_active');
 
         $menuCategory->update($data);

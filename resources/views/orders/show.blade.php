@@ -3,7 +3,7 @@
         <div class="flex flex-wrap items-center justify-between gap-3">
             <h2 class="font-semibold text-2xl tracking-tight text-slate-900 leading-tight flex flex-wrap items-center gap-3">
                 <span class="tabular-nums">{{ $order->orderNumber() }}</span>
-                @if ($order->slip_number)
+                @if ($order->slipLabel())
                     <span class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-500">{{ $order->slipLabel() }}</span>
                 @endif
             </h2>
@@ -28,8 +28,8 @@
     <div
         x-data="{ stale: false }"
         x-init="
-            Echo.private('orders').listen('.OrderUpdated', (e) => { if (e.order_id === {{ $order->id }}) stale = true; });
-            turboCleanup(() => Echo.leave('orders'));
+            Echo.private(departmentChannel('orders')).listen('.OrderUpdated', (e) => { if (e.order_id === {{ $order->id }}) stale = true; });
+            turboCleanup(() => Echo.leave(departmentChannel('orders')));
         "
         x-show="stale"
         x-cloak
@@ -701,6 +701,8 @@
                          lock: see resources/js/lib/kitchen-direct-print.js.
                          Print A4 sits beside it. --}}
                     <div class="flex flex-wrap items-center gap-x-2">
+                    {{-- Massage and Minibar: only once given a printer (config printing.pos_direct_print). --}}
+                    @if (\App\Services\Printing\PrinterRouting::allowsDirectPrint($order))
                     <div
                         x-data="kitchenDirectPrint(@js([
                             'queueUrl' => route('orders.kitchen-slip.print-thermal', $order),
@@ -726,6 +728,7 @@
                             <span x-show="state === 'waiting'" class="text-amber-700">{{ __('Still printing…') }}</span>
                         </button>
                     </div>
+                    @endif
 
                     {{-- The device's own print dialog and printer, the slip
                          centred on an A4 sheet. --}}
@@ -741,6 +744,9 @@
                         {{ __('Print') }}
                     </a>
                     </div>
+
+                    {{-- Split bill: under Direct Print / Print. --}}
+                    @include('orders.partials.split-bill')
                 </div>
 
                 {{-- A standalone advance order only; one added to this slip shows on its own lines. --}}

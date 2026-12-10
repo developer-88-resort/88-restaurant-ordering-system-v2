@@ -23,6 +23,10 @@ class ChatInboxUpdated implements ShouldBroadcastNow
         public int $conversationId,
         public string $senderName,
         public string $preview,
+        // True when the recipient just READ the thread (ChatController
+        // ::markThreadRead) rather than received a message: every badge sets
+        // itself to unread_count at once, and nothing pops up or reorders.
+        public bool $read = false,
     ) {
         //
     }
@@ -49,6 +53,7 @@ class ChatInboxUpdated implements ShouldBroadcastNow
     {
         return [
             'conversation_id' => $this->conversationId,
+            'read' => $this->read,
             'sender_name' => $this->senderName,
             'preview' => $this->preview,
             // Global total, for the sidebar badge.

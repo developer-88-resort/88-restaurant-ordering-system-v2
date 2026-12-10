@@ -3,12 +3,13 @@ import { useTranslation } from '@/lib/i18n';
 import { Head, useForm } from '@inertiajs/react';
 import CategoryForm from './CategoryForm';
 
-export default function Create({ existingCategories, nextSortOrder }) {
+export default function Create({ existingCategories, nextSortOrder, cuisineOptions }) {
     const t = useTranslation();
     const { data, setData, post, processing, errors } = useForm({
         name: '',
         sort_order: nextSortOrder,
         is_active: true,
+        cuisine: cuisineOptions ? 'other' : null,
     });
 
     const submit = (e) => {
@@ -22,6 +23,7 @@ export default function Create({ existingCategories, nextSortOrder }) {
             <CategoryForm
                 title={t('New Menu Category')}
                 existingCategories={existingCategories}
+                cuisineOptions={cuisineOptions}
                 data={data}
                 setData={setData}
                 errors={errors}

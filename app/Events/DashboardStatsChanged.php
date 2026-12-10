@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use App\Support\CurrentDepartment;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -18,7 +19,8 @@ class DashboardStatsChanged implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel('dashboard-stats'),
+            // The POS this happened in only ("dashboard-stats.minibar").
+            new PrivateChannel(CurrentDepartment::orRestaurant()->channel('dashboard-stats')),
         ];
     }
 

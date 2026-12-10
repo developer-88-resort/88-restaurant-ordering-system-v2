@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToDepartment;
 use App\Concerns\LogsAuditActivity;
 use App\Enums\OrderStatus;
 use App\Enums\SpaceStatus;
@@ -17,6 +18,8 @@ use Illuminate\Support\Str;
 
 class Space extends Model
 {
+    use BelongsToDepartment;
+
     use LogsAuditActivity;
 
     // Archived, never hard-deleted: past orders keep naming their table.
@@ -247,5 +250,10 @@ class Space extends Model
     public function hasActiveOrder(): bool
     {
         return $this->orders()->whereNotIn('status', [OrderStatus::Completed, OrderStatus::Cancelled])->exists();
+    }
+
+    protected function departmentParent(): ?Model
+    {
+        return $this->area_id ? Area::withoutGlobalScope('department')->find($this->area_id) : null;
     }
 }

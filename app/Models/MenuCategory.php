@@ -2,25 +2,31 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToDepartment;
 use App\Concerns\LogsAuditActivity;
+use App\Enums\Cuisine;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 
 class MenuCategory extends Model
 {
+    use BelongsToDepartment;
+
     use LogsAuditActivity, SoftDeletes;
 
     protected $fillable = [
         'name',
         'sort_order',
         'is_active',
+        'cuisine',
     ];
 
     protected function casts(): array
     {
         return [
             'is_active' => 'boolean',
+            'cuisine' => Cuisine::class,
         ];
     }
 

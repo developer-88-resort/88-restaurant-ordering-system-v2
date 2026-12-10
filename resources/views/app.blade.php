@@ -4,6 +4,8 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
+        {{-- Which POS this page works in: its live-update channels end in it ("kitchen.minibar"). --}}
+        <meta name="pos-department" content="{{ \App\Support\CurrentDepartment::orRestaurant()->value }}">
         @auth
             {{-- Same as layouts/app.blade.php: marks the page as signed-in
                  for resources/js/lib/session-guard.js. --}}

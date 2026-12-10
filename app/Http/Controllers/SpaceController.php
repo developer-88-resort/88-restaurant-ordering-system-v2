@@ -55,6 +55,9 @@ class SpaceController extends Controller
         return [
             'id' => $area->id,
             'name' => $area->name,
+            // Set for another POS's area (a Superadmin's every-POS view):
+            // "Minibar POS".
+            'pos_label' => $area->department?->isPos() ? __(':department POS', ['department' => $area->department->label()]) : null,
             'default_category_id' => $defaultCategory?->id,
             'spaces' => $allSpaces->values()->map(fn (Space $s) => [
                 'id' => $s->id,

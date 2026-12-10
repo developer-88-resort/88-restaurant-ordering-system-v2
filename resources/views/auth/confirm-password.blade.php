@@ -1,5 +1,5 @@
 <x-guest-layout>
-    <div class="w-full max-w-sm">
+    <div class="w-full max-w-sm py-8 sm:py-12">
 
         {{-- Logo --}}
         <div class="flex flex-col items-center mb-8">
@@ -7,33 +7,34 @@
                 <img
                     src="{{ asset('images/logo.png') }}"
                     alt="88 Hot Spring Resort"
-                    class="h-28 w-auto object-contain mb-4"
+                    class="h-24 w-24 object-contain mb-6"
                 >
             @else
-                <div class="h-28 w-28 rounded-full bg-[#8A3330] flex items-center justify-center mb-4">
-                    <span class="text-white text-3xl font-semibold" style="font-family: 'Playfair Display', serif;">88</span>
+                <div class="h-24 w-24 rounded-full bg-slate-800 flex items-center justify-center mb-4">
+                    <span class="text-white text-3xl font-semibold">88</span>
                 </div>
             @endif
 
             <h1
-                class="text-[29px] font-medium text-center text-black leading-none"
-                style="font-family: 'Playfair Display', serif;"
+                class="text-[28px] font-semibold tracking-tight text-center text-slate-900 leading-tight"
+
             >
                 88 Hot Spring Resort
             </h1>
 
-            <p class="text-[#6F6258] text-lg mt-1 font-normal">
+            <p class="text-slate-500 text-base mt-2 font-medium">
                 {{ __('Confirm Password') }}
             </p>
         </div>
 
-        <p class="mb-4 text-sm text-[#6F6258] text-center">
+        <p class="mb-6 text-sm leading-6 text-slate-500 text-center">
             {{ __('This is a secure area of the application. Please confirm your password before continuing.') }}
         </p>
 
         <form method="POST" action="{{ route('password.confirm') }}">
             @csrf
 
+            <label for="password" class="sr-only">{{ __('Password') }}</label>
             <div class="relative mb-4" x-data="{ showPassword: false }">
                 <input
                     id="password"
@@ -43,12 +44,12 @@
                     autocomplete="current-password"
                     required
                     autofocus
-                    class="w-full rounded-xl border border-[#D9CCBA] bg-white px-4 py-3 pr-11 text-sm text-[#333] placeholder:text-gray-400 outline-none focus:border-[#8A3330] focus:ring-2 focus:ring-[#8A3330]"
+                    class="min-h-12 w-full rounded-xl border border-slate-200 bg-white px-4 py-3.5 pr-12 text-sm text-slate-900 placeholder:text-slate-400 shadow-sm outline-none transition-colors hover:border-slate-300 focus:border-slate-400 focus:ring-4 focus:ring-slate-200/50"
                 >
                 <button
                     type="button"
                     @click="showPassword = !showPassword"
-                    class="absolute inset-y-0 right-0 flex items-center px-3 text-gray-400 hover:text-[#8A3330] transition-colors"
+                    class="absolute inset-y-0 right-0 flex w-12 items-center justify-center rounded-r-xl text-slate-400 hover:text-slate-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400"
                     :aria-label="showPassword ? '{{ __('Hide password') }}' : '{{ __('Show password') }}'"
                 >
                     <svg x-show="!showPassword" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="1.8" stroke="currentColor" class="h-5 w-5">
@@ -71,7 +72,7 @@
 
             <button
                 type="submit"
-                class="w-full rounded-xl bg-[#8A3330] hover:bg-[#742927] text-white font-semibold py-3 transition duration-200"
+                class="min-h-12 w-full rounded-xl bg-slate-800 px-4 py-3.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-slate-700 active:bg-slate-900 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-slate-400 focus-visible:ring-offset-2"
             >
                 {{ __('Confirm') }}
             </button>

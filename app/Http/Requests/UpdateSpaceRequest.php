@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use App\Enums\SpaceStatus;
 use App\Support\SpaceNaming;
 use Closure;
@@ -26,7 +27,7 @@ class UpdateSpaceRequest extends FormRequest
             'status' => ['required', new Enum(SpaceStatus::class)],
             'capacity' => ['nullable', 'integer', 'min:1'],
             'shared_space_ids' => ['nullable', 'array'],
-            'shared_space_ids.*' => ['integer', Rule::exists('spaces', 'id')->whereNull('deleted_at')],
+            'shared_space_ids.*' => ['integer', CurrentDepartment::exists('spaces')->whereNull('deleted_at')],
         ];
     }
 

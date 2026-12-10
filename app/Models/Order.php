@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToDepartment;
 use App\Concerns\LogsAuditActivity;
 use App\Enums\OrderSource;
 use App\Enums\OrderStatus;
@@ -17,6 +18,8 @@ use Spatie\Activitylog\Contracts\Activity;
 
 class Order extends Model
 {
+    use BelongsToDepartment;
+
     use LogsAuditActivity;
 
     protected $fillable = [
@@ -52,6 +55,9 @@ class Order extends Model
         'guest_session_id',
         'batch_number',
         'idempotency_key',
+        // Split bill: Bills 2–5 point back to the slip (Bill 1) — see SplitBill.
+        'split_parent_id',
+        'bill_number',
     ];
 
     protected function casts(): array
@@ -60,6 +66,7 @@ class Order extends Model
             'order_type' => OrderType::class,
             'order_source' => OrderSource::class,
             'slip_number' => 'integer',
+            'bill_number' => 'integer',
             'status' => OrderStatus::class,
             'payment_status' => PaymentStatus::class,
             'payment_method' => PaymentMethod::class,
@@ -81,7 +88,9 @@ class Order extends Model
             // Numbered here rather than by each caller so no path that
             // creates an order (staff New Order, QR, Weigh, Quotation) can
             // forget it — see SpaceSession::nextSlipNumber() for the lock.
-            if ($order->space_session_id && $order->slip_number === null) {
+            // A split bill (Bills 2–5) is part of its slip, not a new one —
+            // it shows the slip's number instead (slipLabel()).
+            if ($order->space_session_id && $order->slip_number === null && $order->split_parent_id === null) {
                 $order->slip_number = SpaceSession::nextSlipNumber($order->space_session_id);
             }
         });
@@ -114,7 +123,15 @@ class Order extends Model
      */
     public function slipLabel(): ?string
     {
-        return $this->slip_number ? __('Slip #:number', ['number' => $this->slip_number]) : null;
+        $number = $this->slip_number ?? ($this->split_parent_id ? $this->splitParent?->slip_number : null);
+        $slip = $number ? __('Slip #:number', ['number' => $number]) : null;
+
+        // A split slip names its bill too: "Slip #1 · Bill 2" (SplitBill).
+        if ($this->bill_number !== null) {
+            return trim(($slip ? $slip.' · ' : '').__('Bill :n', ['n' => $this->bill_number]));
+        }
+
+        return $slip;
     }
 
     /**
@@ -261,6 +278,56 @@ class Order extends Model
     }
 
     /**
+     * Split bill (App\Services\SplitBill): the slip itself is Bill 1 and
+     * Bills 2–5 are orders of their own pointing back to it, so each one is
+     * checked out, discounted, paid and printed exactly like any slip.
+     */
+    public function splitParent(): BelongsTo
+    {
+        return $this->belongsTo(Order::class, 'split_parent_id');
+    }
+
+    public function splitBills(): HasMany
+    {
+        return $this->hasMany(Order::class, 'split_parent_id')->orderBy('bill_number');
+    }
+
+    public function isSplit(): bool
+    {
+        return $this->bill_number !== null;
+    }
+
+    /** The slip the bills were split from (itself when it's Bill 1 or not split). */
+    public function billRoot(): Order
+    {
+        return $this->split_parent_id ? $this->splitParent : $this;
+    }
+
+    /**
+     * Every bill of the split, Bill 1 first.
+     *
+     * @return \Illuminate\Support\Collection<int, Order>
+     */
+    public function allBills(): \Illuminate\Support\Collection
+    {
+        $root = $this->billRoot();
+
+        return collect([$root])->concat($root->splitBills()->get())->values();
+    }
+
+    /** "Bill 2 of 3", or null when the slip isn't split. */
+    public function billLabel(): ?string
+    {
+        if (! $this->isSplit()) {
+            return null;
+        }
+
+        $root = $this->billRoot();
+
+        return __('Bill :n of :total', ['n' => $this->bill_number, 'total' => 1 + $root->splitBills()->count()]);
+    }
+
+    /**
      * Kitchen slips queued or already printed for this order — used to warn
      * staff to reprint after the slip moves to another table.
      */
@@ -355,6 +422,20 @@ class Order extends Model
         return '#'.$this->order_number;
     }
 
+    /**
+     * This order's page on its own POS's address — a Massage or Minibar
+     * order lives on the POS subdomain (Reports links from either).
+     */
+    public function showUrl(): string
+    {
+        $path = route('orders.show', $this, absolute: false);
+        $department = $this->department ?? \App\Enums\Department::Restaurant;
+
+        return $department->isPos() === \App\Support\CurrentDepartment::isPosHost()
+            ? $path
+            : \App\Support\CurrentDepartment::urlFor($department, $path);
+    }
+
     protected function auditIdentifier(): string
     {
         return $this->order_number;
@@ -392,5 +473,10 @@ class Order extends Model
         if ($parts !== []) {
             $activity->description = "Order {$this->order_number}: ".implode(' & ', $parts).'.';
         }
+    }
+
+    protected function departmentParent(): ?Model
+    {
+        return $this->space_id ? Space::withoutGlobalScope('department')->find($this->space_id) : null;
     }
 }

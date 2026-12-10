@@ -5,6 +5,8 @@ namespace App\Http\Controllers\Api;
 use App\Enums\PrinterJobStatus;
 use App\Http\Controllers\Controller;
 use App\Models\PrinterJob;
+use App\Services\Printing\PrinterRouting;
+use App\Support\PrinterBridgeStatus;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -23,12 +25,23 @@ class PrinterJobController extends Controller
      * within the timeout is offered again rather than lost. The response
      * shape is unchanged, so a bridge running older code keeps working.
      */
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
-        $jobs = DB::transaction(function () {
+        // Which printer this bridge prints on (PrinterRouting). A bridge that
+        // doesn't say is the restaurant kitchen's, as every bridge was.
+        $printer = (string) $request->query('printer', PrinterRouting::RESTAURANT);
+        abort_unless(PrinterRouting::isKnown($printer), 422, 'Unknown printer.');
+
+        // The restaurant bridge's ask is its heartbeat (the status page's Kitchen Printing).
+        if ($printer === PrinterRouting::RESTAURANT) {
+            rescue(fn () => PrinterBridgeStatus::seen(), report: true);
+        }
+
+        $jobs = DB::transaction(function () use ($printer) {
             $staleBefore = now()->subSeconds((int) config('printing.claim_timeout_seconds', 120));
 
             $jobs = PrinterJob::query()
+                ->where('printer', $printer)
                 ->where(fn ($query) => $query
                     ->where('status', PrinterJobStatus::Pending)
                     ->orWhere(fn ($query) => $query

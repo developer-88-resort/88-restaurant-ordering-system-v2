@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Models\MassageOrder;
 use App\Models\Order;
 use Carbon\Carbon;
 use Illuminate\Http\Request;
@@ -29,6 +30,21 @@ class ReportDateRange
         public readonly string $calendarMonth,
     ) {}
 
+    /**
+     * Where "All Time" starts: the first order of any POS, Massage's own
+     * massage orders included. Not this POS's own first order — Massage
+     * has none in `orders`, so its All Time would shrink to just now.
+     */
+    protected static function firstOrderAt(): Carbon
+    {
+        $first = collect([
+            Order::withoutGlobalScope('department')->min('created_at'),
+            MassageOrder::min('created_at'),
+        ])->filter()->min();
+
+        return Carbon::parse($first ?? now());
+    }
+
     public static function resolve(Request $request): self
     {
         $selectedDate = self::parseSelectedDate($request->string('date')->toString());
@@ -47,7 +63,7 @@ class ReportDateRange
             [$start, $end, $rangeLabel] = match ($range) {
                 'today' => [now()->startOfDay(), now()->endOfDay(), 'Today'],
                 'week' => [now()->startOfWeek(), now()->endOfWeek(), 'This Week'],
-                'all' => [Carbon::parse(Order::min('created_at') ?? now()), now()->endOfDay(), 'All Time'],
+                'all' => [self::firstOrderAt(), now()->endOfDay(), 'All Time'],
                 default => [now()->startOfMonth(), now()->endOfMonth(), 'This Month'],
             };
         }

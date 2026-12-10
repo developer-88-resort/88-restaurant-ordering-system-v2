@@ -1,8 +1,13 @@
+import { playChime, showDesktop } from './chat-alerts';
+import { departmentChannel } from './department-channel';
+
 // Notifications on the browser tab, like "(3) Facebook": the tab title gets
 // "(N) " in front and the favicon a red dot while there is something waiting —
 // unread chat, new orders (Pending) and orders the kitchen has Ready — and a
 // small card pops up saying what just came in and where (Chat, Orders,
-// Kitchen, Assistance); clicking it goes there.
+// Kitchen, Assistance); clicking it goes there. A chat message also rings
+// and, while the tab isn't being looked at, shows a desktop pop-up
+// (chat-alerts.js).
 //
 // The numbers come from /notifications/summary (NotificationSummaryController)
 // and are refetched whenever the websocket says one of them changed, plus
@@ -232,10 +237,30 @@ export function initTabNotifier() {
     };
 
     const onChat = (event) => {
+        if (event.read) {
+            if (state.summary) {
+                state.summary.counts.chat = event.unread_count ?? 0;
+                state.total = state.summary.counts.chat + state.summary.counts.orders + state.summary.counts.kitchen;
+                applyAll();
+            }
+            refreshSoon();
+
+            return;
+        }
         const onThatChat = window.location.pathname === `/chat/${event.conversation_id}`;
-        if (!onThatChat && (event.unread_count ?? 0) > (state.summary?.counts.chat ?? 0)) {
-            notify('chat', `${event.sender_name ?? 'New message'}: ${event.preview ?? ''}`.trim(), `/chat/${event.conversation_id}`,
-                `${event.sender_name ?? 'Someone'} messaged you`);
+        const href = `/chat/${event.conversation_id}`;
+        if ((event.unread_count ?? 0) > (state.summary?.counts.chat ?? 0)) {
+            if (!onThatChat) {
+                notify('chat', `${event.sender_name ?? 'New message'}: ${event.preview ?? ''}`.trim(), href,
+                    `${event.sender_name ?? 'Someone'} messaged you`);
+            }
+            // Quiet only while that very conversation is open and being looked at.
+            if (!onThatChat || !lookingAtTab()) {
+                playChime();
+                if (!lookingAtTab()) {
+                    showDesktop({ title: event.sender_name || 'New message', body: event.preview ?? '', href, tag: `chat-${event.conversation_id}` });
+                }
+            }
         }
         refreshSoon();
     };
@@ -269,9 +294,9 @@ export function initTabNotifier() {
         try {
             listen(`chat-inbox.${state.summary.user_id}`, '.ChatInboxUpdated', onChat);
             if (state.summary.restaurant) {
-                listen('orders', '.OrderUpdated', onOrder);
-                listen('kitchen', '.KitchenUpdated', refreshSoon);
-                listen('staff-alerts', '.StaffAssistanceRequested', onAssistance);
+                listen(departmentChannel('orders'), '.OrderUpdated', onOrder);
+                listen(departmentChannel('kitchen'), '.KitchenUpdated', refreshSoon);
+                listen(departmentChannel('staff-alerts'), '.StaffAssistanceRequested', onAssistance);
             }
         } catch {
             // websocket not ready yet — the minute refresh keeps the numbers right

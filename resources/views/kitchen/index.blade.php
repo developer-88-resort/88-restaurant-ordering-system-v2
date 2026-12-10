@@ -13,12 +13,12 @@
                 const onConnected = () => connected = true;
                 const onDisconnected = () => connected = false;
                 const onUnavailable = () => connected = false;
-                Echo.private('kitchen').listen('.KitchenUpdated', () => kitchenBoardUpdated());
+                Echo.private(departmentChannel('kitchen')).listen('.KitchenUpdated', () => kitchenBoardUpdated());
                 Echo.connector.pusher.connection.bind('connected', onConnected);
                 Echo.connector.pusher.connection.bind('disconnected', onDisconnected);
                 Echo.connector.pusher.connection.bind('unavailable', onUnavailable);
                 turboCleanup(() => {
-                    Echo.leave('kitchen');
+                    Echo.leave(departmentChannel('kitchen'));
                     Echo.connector.pusher.connection.unbind('connected', onConnected);
                     Echo.connector.pusher.connection.unbind('disconnected', onDisconnected);
                     Echo.connector.pusher.connection.unbind('unavailable', onUnavailable);

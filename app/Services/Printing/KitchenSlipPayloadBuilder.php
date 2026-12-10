@@ -117,7 +117,7 @@ class KitchenSlipPayloadBuilder
                 'paperWidth' => '80mm',
                 'forImage' => true,
             ])->render(),
-            'title' => __('Kitchen Order Slip'),
+            'title' => __('Kitchen Order Slip').($order->department?->isPos() ? ' - '.mb_strtoupper($order->department->label()) : ''),
             'advance_order_label' => ($openingQuotation = $order->openingQuotation())
                 ? __('Advance Order').' · '.$openingQuotation->quotation_number
                 : null,

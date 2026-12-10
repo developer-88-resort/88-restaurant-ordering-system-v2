@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use App\Enums\MenuItemAvailability;
 use App\Enums\PricingType;
 use App\Models\MenuItem;
@@ -52,7 +53,7 @@ class MenuItemRequest extends FormRequest
         return [
             'menu_category_id' => [
                 'required',
-                Rule::exists('menu_categories', 'id')
+                CurrentDepartment::exists('menu_categories')
                     ->whereNull('deleted_at')
                     ->where(fn ($query) => $query
                         ->where('is_active', true)

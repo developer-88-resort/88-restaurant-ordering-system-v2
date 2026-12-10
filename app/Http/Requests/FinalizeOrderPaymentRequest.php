@@ -96,6 +96,9 @@ class FinalizeOrderPaymentRequest extends FormRequest
             'buyer_name' => ['nullable', 'string', 'max:255'],
             'buyer_tin' => ['nullable', 'string', 'max:50'],
             'buyer_address' => ['nullable', 'string', 'max:255'],
+
+            // Event pricing: the bill is VAT-exclusive, 12% VAT goes on top.
+            'event_vat' => ['nullable', 'boolean'],
         ];
     }
 }

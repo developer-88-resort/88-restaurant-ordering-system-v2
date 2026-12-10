@@ -31,7 +31,11 @@
                     <tr class="transition hover:bg-slate-50" data-page-group="spot-{{ $spot->method }}-{{ $spot->spot_no }}">
                         <td class="{{ $cell }} text-slate-600">{{ $charge->received_at?->format('M j, g:i A') }}</td>
                         <td class="px-5 py-3 text-center">
-                            <a href="{{ route($charge instanceof \App\Models\MassagePayment ? 'massage.orders.show' : 'orders.show', $charge->order) }}" class="text-sm font-bold text-slate-700 hover:underline">{{ $charge->order->orderNumber() }}</a>
+                            @if ($charge instanceof \App\Models\MassagePayment)
+                                <a href="{{ \App\Support\CurrentDepartment::urlFor(\App\Enums\Department::Massage, route('massage.orders.show', $charge->order, absolute: false)) }}" class="text-sm font-bold text-slate-700 hover:underline">{{ $charge->order->orderNumber() }}</a>
+                            @else
+                                <a href="{{ $charge->order->showUrl() }}" class="text-sm font-bold text-slate-700 hover:underline">{{ $charge->order->orderNumber() }}</a>
+                            @endif
                             <p class="text-xs text-slate-500">{{ $charge->order->slipLocationLabel() }}</p>
                         </td>
                         <td class="{{ $cell }} text-center font-bold text-slate-900">{{ $spot->label }}</td>

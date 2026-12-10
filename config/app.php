@@ -56,6 +56,23 @@ return [
 
     /*
     |--------------------------------------------------------------------------
+    | Second POS (Massage & Minibar)
+    |--------------------------------------------------------------------------
+    |
+    | The subdomain the Massage and Minibar POS answers on (e.g.
+    | pos.88hotspringresort.online). The same app serves it; a request on
+    | this host works in the signed-in account's own POS department, and
+    | the main host stays the restaurant. See App\Support\CurrentDepartment.
+    | Unset, there is no second POS and everything is the restaurant.
+    |
+    */
+
+    'pos_host' => env('POS_HOST'),
+
+    'main_host' => env('MAIN_HOST', parse_url((string) env('APP_URL', 'http://localhost'), PHP_URL_HOST)),
+
+    /*
+    |--------------------------------------------------------------------------
     | Application Timezone
     |--------------------------------------------------------------------------
     |

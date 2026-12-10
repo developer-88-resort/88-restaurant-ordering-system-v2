@@ -54,8 +54,9 @@ class SuperadminAssistantTest extends TestCase
 
     public function test_an_admin_only_gets_the_tools_of_their_own_pages(): void
     {
+        config(['app.pos_host' => 'pos.test']);
         $restaurant = User::factory()->create(['role' => UserRole::Admin, 'department' => Department::Restaurant, 'is_active' => true]);
-        $massage = User::factory()->create(['role' => UserRole::Admin, 'department' => Department::Services, 'is_active' => true]);
+        $massage = User::factory()->create(['role' => UserRole::Admin, 'department' => Department::Massage, 'is_active' => true]);
 
         $tools = fn (User $user) => array_column(\App\Services\Assistant\AssistantTools::declarationsFor($user), 'name');
         $this->assertContains('users_list', $tools($this->boss));
@@ -63,7 +64,10 @@ class SuperadminAssistantTest extends TestCase
         $this->assertNotContains('users_list', $tools($restaurant));
         $this->assertNotContains('system_status', $tools($restaurant));
         $this->assertNotContains('set_massage_service_availability', $tools($restaurant));
+        // Massage keeps its own pages and services on its POS.
+        \App\Support\CurrentDepartment::set(Department::Massage);
         $this->assertContains('set_massage_service_availability', $tools($massage));
+        $this->assertContains('massage_summary', $tools($massage));
         $this->assertNotContains('list_orders', $tools($massage));
         $this->assertNotContains('set_menu_item_availability', $tools($massage));
 
@@ -76,7 +80,7 @@ class SuperadminAssistantTest extends TestCase
         );
 
         $this->actingAs($massage)
-            ->postJson(route('superadmin.assistant.chat'), ['messages' => [['role' => 'user', 'text' => 'Out of stock ang Adobo']]])
+            ->postJson('http://pos.test'.route('superadmin.assistant.chat', absolute: false), ['messages' => [['role' => 'user', 'text' => 'Out of stock ang Adobo']]])
             ->assertOk()
             ->assertJson(['reply' => 'A Superadmin handles that.', 'pending' => []]);
         Http::assertSent(fn ($request) => str_contains($request->body(), 'cannot see or change this'));

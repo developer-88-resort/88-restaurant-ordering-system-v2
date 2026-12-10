@@ -1,4 +1,5 @@
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
+import { departmentChannel } from '@/lib/department-channel';
 import { useTranslation } from '@/lib/i18n';
 import { turboCleanup } from '@/lib/turbo-cleanup';
 import { Head, router } from '@inertiajs/react';
@@ -271,14 +272,14 @@ export default function Index({ areas = [], activeAreaId, canManageSpaces, statu
     useEffect(() => {
         if (!window.Echo?.private) return undefined;
 
-        const channel = window.Echo.private('spaces');
+        const channel = window.Echo.private(departmentChannel('spaces'));
 
         channel.listen('.SpaceOccupancyChanged', (event) => {
             pushToast(event.message);
             applyStatusOverrides(event.space_ids ?? [], event.status);
         });
 
-        const leave = () => window.Echo?.leave('spaces');
+        const leave = () => window.Echo?.leave(departmentChannel('spaces'));
         turboCleanup(leave);
 
         return leave;
@@ -653,6 +654,12 @@ export default function Index({ areas = [], activeAreaId, canManageSpaces, statu
                                     >
                                         {summary.total} {t('spaces')}
                                     </p>
+                                    {/* Another POS's area, in a Superadmin's every-POS view. */}
+                                    {area.pos_label && (
+                                        <span className="mt-2 inline-flex rounded-full bg-[#F3E1DC] px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-[#8A3330]">
+                                            {area.pos_label}
+                                        </span>
+                                    )}
                                 </button>
                             );
                         })}
@@ -669,6 +676,11 @@ export default function Index({ areas = [], activeAreaId, canManageSpaces, statu
                                 <span className="rounded-full bg-[#F3E1DC] px-2.5 py-1 text-[11px] font-bold text-[#8A3330]">
                                     {currentSummary.total} {t('spaces')}
                                 </span>
+                                {currentArea.pos_label && (
+                                    <span className="rounded-full bg-[#8A3330] px-2.5 py-1 text-[11px] font-bold uppercase tracking-wide text-white">
+                                        {currentArea.pos_label}
+                                    </span>
+                                )}
                             </div>
 
                             <p className="mt-1.5 text-sm text-slate-500">

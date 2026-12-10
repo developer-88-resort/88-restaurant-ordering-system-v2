@@ -63,6 +63,20 @@ return [
     // with a marked tear line between them instead.
     'copy_pause_seconds' => (int) env('SLIP_COPY_PAUSE_SECONDS', 3),
 
+    // Direct Print for the Massage, Minibar and Cosmetics POS (App\Services\Printing\
+    // PrinterRouting). The restaurant always prints on its kitchen printer.
+    //   off        - no Direct Print, the browser Print button only (default)
+    //   restaurant - on the restaurant kitchen printer, the slip marked with
+    //                the POS's name (when that kitchen prepares its orders)
+    //   own        - on the POS's own printer: run a second bridge next to
+    //                it with `php artisan printer:bridge --printer=minibar`
+    //                (or massage) and its own THERMAL_PRINTER_HOST
+    'pos_direct_print' => [
+        'minibar' => env('PRINTER_MINIBAR', 'off'),
+        'massage' => env('PRINTER_MASSAGE', 'off'),
+        'cosmetics' => env('PRINTER_COSMETICS', 'off'),
+    ],
+
     /*
     |--------------------------------------------------------------------------
     | Slip Image Rendering

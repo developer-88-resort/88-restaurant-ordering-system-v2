@@ -2,19 +2,27 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\UserRole;
 use App\Events\ChatInboxUpdated;
+use App\Events\GroupReadUpdated;
+use App\Events\GroupUpdated;
 use App\Events\MessageEdited;
+use App\Events\MessagePinsUpdated;
 use App\Events\MessageReactionUpdated;
 use App\Events\MessageSent;
 use App\Events\MessageStatusUpdated;
+use App\Events\MessageUnsent;
 use App\Models\Conversation;
+use App\Models\ConversationMember;
 use App\Models\Message;
 use App\Models\MessageReaction;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -27,6 +35,7 @@ class ChatController extends Controller
             'conversations' => $this->conversationsFor($request->user()),
             'directory' => $this->directoryFor($request->user()),
             'onlineUserIds' => $this->onlineUserIds(),
+            'canCreateGroups' => $this->canCreateGroups($request->user()),
             'activeConversation' => null,
         ]);
     }
@@ -40,14 +49,27 @@ class ChatController extends Controller
         }
 
         $latest = $conversation->messages()->with(['sender', 'reactions', 'replyTo.sender'])->latest('id')->limit(30)->get()->reverse()->values();
+        $conversation->load(['userOne', 'userTwo', 'members']);
 
         return Inertia::render('Chat/Index', [
             'conversations' => $this->conversationsFor($request->user()),
             'directory' => $this->directoryFor($request->user()),
             'onlineUserIds' => $this->onlineUserIds(),
+            'canCreateGroups' => $this->canCreateGroups($request->user()),
             'activeConversation' => [
-                'id' => $conversation->id,
-                'other_user' => $this->userSummary($conversation->otherParticipant($request->user())),
+                ...$this->conversationSummary($conversation, $request->user()),
+                'members' => $conversation->is_group
+                    ? $conversation->members
+                        ->sortBy('name')
+                        ->map(fn (User $u) => [
+                            ...$this->userSummary($u),
+                            'last_read_message_id' => $u->pivot->last_read_message_id,
+                        ])
+                        ->values()
+                        ->all()
+                    : [],
+                'can_manage' => $this->canManageGroup($request->user(), $conversation),
+                'pins' => $this->pinsFor($conversation),
                 'messages' => $latest->map(fn ($m) => $this->formatMessage($m, $request->user()))->all(),
                 'has_more' => $conversation->messages()->where('id', '<', $latest->first()->id ?? 0)->exists(),
             ],
@@ -110,7 +132,7 @@ class ChatController extends Controller
             );
         }
 
-        $recipient = $conversation->otherParticipant($request->user());
+        $recipientIds = $conversation->recipientIds($request->user());
 
         $attachment = $request->file('attachment');
         $attachmentPath = $attachment?->store('chat-attachments', 'public');
@@ -127,20 +149,30 @@ class ChatController extends Controller
             'attachment_size' => $attachment?->getSize(),
             // If the recipient is already online, count it delivered right
             // away; otherwise this stays null until they open the thread,
-            // where markThreadRead() fills it in alongside read_at.
-            'delivered_at' => $this->isUserOnline($recipient->id) ? now() : null,
+            // where markThreadRead() fills it in alongside read_at. A group
+            // tracks reading per member instead (conversation_members).
+            'delivered_at' => ! $conversation->is_group && $this->isUserOnline($recipientIds->first()) ? now() : null,
         ]);
         $message->load(['sender', 'reactions', 'replyTo.sender']);
         $conversation->touch();
 
+        if ($conversation->is_group) {
+            // Your own message is read by you.
+            $conversation->memberships()->where('user_id', $request->user()->id)->update(['last_read_message_id' => $message->id]);
+        }
+
         broadcast(new MessageSent($message));
 
-        broadcast(new ChatInboxUpdated(
-            recipientId: $recipient->id,
-            conversationId: $conversation->id,
-            senderName: $request->user()->name,
-            preview: ($data['body'] ?? null) ? Str::limit($data['body'], 80) : '📎 '.$message->attachment_name,
-        ));
+        $preview = ($data['body'] ?? null) ? Str::limit($data['body'], 80) : '📎 '.$message->attachment_name;
+
+        foreach ($recipientIds as $recipientId) {
+            broadcast(new ChatInboxUpdated(
+                recipientId: $recipientId,
+                conversationId: $conversation->id,
+                senderName: $conversation->is_group ? $conversation->name : $request->user()->name,
+                preview: $conversation->is_group ? $request->user()->name.': '.$preview : $preview,
+            ));
+        }
 
         return response()->json(['message' => $this->formatMessage($message, $request->user())], 201);
     }
@@ -159,6 +191,7 @@ class ChatController extends Controller
         abort_unless($message->conversation_id === $conversation->id, 404);
         // Only the original sender may edit their own message.
         abort_unless($message->sender_id === $request->user()->id, 403);
+        abort_if($message->unsent_at !== null, 422, 'This message was unsent.');
 
         // An attachment-only message may be edited down to no caption, but
         // a text-only message can't be edited into nothing.
@@ -178,6 +211,7 @@ class ChatController extends Controller
     {
         $this->authorizeParticipant($request->user(), $conversation);
         abort_unless($message->conversation_id === $conversation->id, 404);
+        abort_if($message->unsent_at !== null, 422, 'This message was unsent.');
 
         $data = $request->validate([
             'emoji' => ['required', 'string', 'max:8'],
@@ -214,9 +248,247 @@ class ChatController extends Controller
         return response()->json(['reactions' => $message->reactionSummary($request->user()->id)]);
     }
 
+    /**
+     * Unsend — for everyone, by the sender only. The text and the file are
+     * wiped for good (the file is deleted from storage, so its link stops
+     * working); the row stays so the conversation shows where it was.
+     */
+    public function unsend(Request $request, Conversation $conversation, Message $message): JsonResponse
+    {
+        $this->authorizeParticipant($request->user(), $conversation);
+        abort_unless($message->conversation_id === $conversation->id, 404);
+        abort_unless($message->sender_id === $request->user()->id, 403);
+
+        if ($message->unsent_at === null) {
+            $wasPinned = $message->pinned_at !== null;
+
+            if ($message->attachment_path) {
+                Storage::disk('public')->delete($message->attachment_path);
+            }
+
+            $message->reactions()->delete();
+            $message->update([
+                'body' => null,
+                'attachment_path' => null,
+                'attachment_name' => null,
+                'attachment_mime' => null,
+                'attachment_size' => null,
+                'unsent_at' => now(),
+                'pinned_at' => null,
+                'pinned_by' => null,
+            ]);
+
+            broadcast(new MessageUnsent($conversation->id, $message->id, $message->unsent_at->toIso8601String()));
+
+            if ($wasPinned) {
+                broadcast(new MessagePinsUpdated($conversation->id, $this->pinsFor($conversation)));
+            }
+
+            // An unsent message stops counting as unread: a count-only
+            // refresh (read: true) for everyone else's badges.
+            foreach ($conversation->recipientIds($request->user()) as $recipientId) {
+                broadcast(new ChatInboxUpdated(
+                    recipientId: $recipientId,
+                    conversationId: $conversation->id,
+                    senderName: '',
+                    preview: '',
+                    read: true,
+                ));
+            }
+        }
+
+        $message->load(['sender', 'reactions', 'replyTo.sender']);
+
+        return response()->json(['message' => $this->formatMessage($message, $request->user())]);
+    }
+
+    /**
+     * Pin or unpin a message — anyone in the conversation may, so the
+     * pinned bar holds whatever the conversation needs kept in view.
+     */
+    public function togglePin(Request $request, Conversation $conversation, Message $message): JsonResponse
+    {
+        $this->authorizeParticipant($request->user(), $conversation);
+        abort_unless($message->conversation_id === $conversation->id, 404);
+        abort_if($message->unsent_at !== null, 422, 'This message was unsent.');
+
+        $message->update($message->pinned_at
+            ? ['pinned_at' => null, 'pinned_by' => null]
+            : ['pinned_at' => now(), 'pinned_by' => $request->user()->id]);
+
+        $pins = $this->pinsFor($conversation);
+        broadcast(new MessagePinsUpdated($conversation->id, $pins));
+
+        return response()->json(['pins' => $pins]);
+    }
+
+    public function storeGroup(Request $request): RedirectResponse
+    {
+        abort_unless($this->canCreateGroups($request->user()), 403);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:80'],
+            'member_ids' => ['required', 'array', 'min:1'],
+            'member_ids.*' => ['integer', 'distinct', 'exists:users,id'],
+        ]);
+
+        $memberIds = $this->activeUserIds($data['member_ids'])->push($request->user()->id)->unique();
+
+        $conversation = DB::transaction(function () use ($data, $request, $memberIds) {
+            $conversation = Conversation::create([
+                'is_group' => true,
+                'name' => trim($data['name']),
+                'created_by' => $request->user()->id,
+            ]);
+            $conversation->members()->attach($memberIds->all());
+
+            return $conversation;
+        });
+
+        $this->announceAdded($conversation, $memberIds->reject(fn ($id) => $id === $request->user()->id), $request->user());
+
+        return redirect()->route('chat.show', $conversation);
+    }
+
+    public function renameGroup(Request $request, Conversation $conversation): JsonResponse
+    {
+        abort_unless($this->canManageGroup($request->user(), $conversation), 403);
+
+        $data = $request->validate([
+            'name' => ['required', 'string', 'max:80'],
+        ]);
+
+        $conversation->update(['name' => trim($data['name'])]);
+        $this->broadcastGroupUpdated($conversation);
+
+        return response()->json(['name' => $conversation->name]);
+    }
+
+    public function addMembers(Request $request, Conversation $conversation): JsonResponse
+    {
+        abort_unless($this->canManageGroup($request->user(), $conversation), 403);
+
+        $data = $request->validate([
+            'member_ids' => ['required', 'array', 'min:1'],
+            'member_ids.*' => ['integer', 'distinct', 'exists:users,id'],
+        ]);
+
+        $newIds = $this->activeUserIds($data['member_ids'])
+            ->diff($conversation->memberships()->pluck('user_id'))
+            ->values();
+
+        // A new member starts caught up: what was said before they joined
+        // doesn't land on them as a pile of unread messages.
+        $lastId = $conversation->messages()->max('id');
+        foreach ($newIds as $userId) {
+            $conversation->memberships()->create(['user_id' => $userId, 'last_read_message_id' => $lastId]);
+        }
+
+        $this->broadcastGroupUpdated($conversation);
+        $this->announceAdded($conversation, $newIds, $request->user());
+
+        return response()->json(['added' => $newIds->count()]);
+    }
+
+    /**
+     * Remove a member — or, when it's your own id, leave the group.
+     */
+    public function removeMember(Request $request, Conversation $conversation, User $user): JsonResponse
+    {
+        abort_unless($conversation->is_group, 404);
+        $isLeaving = $user->id === $request->user()->id;
+        abort_unless($isLeaving ? $conversation->hasParticipant($user) : $this->canManageGroup($request->user(), $conversation), 403);
+
+        $conversation->memberships()->where('user_id', $user->id)->delete();
+        $this->broadcastGroupUpdated($conversation);
+
+        // Their badges drop whatever this group still had unread.
+        broadcast(new ChatInboxUpdated(
+            recipientId: $user->id,
+            conversationId: $conversation->id,
+            senderName: '',
+            preview: '',
+            read: true,
+        ));
+
+        return response()->json(['left' => $isLeaving]);
+    }
+
     private function authorizeParticipant(User $user, Conversation $conversation): void
     {
         abort_unless($conversation->hasParticipant($user), 403);
+    }
+
+    /**
+     * Superadmins and admins set up groups; staff are added to them.
+     */
+    private function canCreateGroups(User $user): bool
+    {
+        return in_array($user->role, [UserRole::Superadmin, UserRole::Admin], true);
+    }
+
+    /**
+     * Renaming a group and choosing its members: whoever created it, or a
+     * superadmin/admin inside it.
+     */
+    private function canManageGroup(User $user, Conversation $conversation): bool
+    {
+        return $conversation->is_group
+            && $conversation->hasParticipant($user)
+            && ($conversation->created_by === $user->id || $this->canCreateGroups($user));
+    }
+
+    /**
+     * @param  array<int, int>  $ids
+     * @return Collection<int, int>
+     */
+    private function activeUserIds(array $ids): Collection
+    {
+        return User::whereIn('id', $ids)->where('is_active', true)->pluck('id');
+    }
+
+    private function broadcastGroupUpdated(Conversation $conversation): void
+    {
+        broadcast(new GroupUpdated($conversation->id, $conversation->memberships()->pluck('user_id')->all()));
+    }
+
+    /**
+     * Puts the group in each new member's conversation list right away.
+     *
+     * @param  Collection<int, int>  $userIds
+     */
+    private function announceAdded(Conversation $conversation, Collection $userIds, User $by): void
+    {
+        foreach ($userIds as $userId) {
+            broadcast(new ChatInboxUpdated(
+                recipientId: $userId,
+                conversationId: $conversation->id,
+                senderName: $conversation->name,
+                preview: $by->name.' added you to the group',
+            ));
+        }
+    }
+
+    /**
+     * The conversation's pinned messages, most recently pinned first.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function pinsFor(Conversation $conversation): array
+    {
+        return $conversation->messages()
+            ->whereNotNull('pinned_at')
+            ->with(['sender', 'pinnedBy'])
+            ->orderByDesc('pinned_at')
+            ->get()
+            ->map(fn (Message $m) => [
+                'id' => $m->id,
+                'body' => $m->body ? Str::limit($m->body, 120) : ($m->attachment_name ? '📎 '.$m->attachment_name : ''),
+                'sender_name' => $m->sender->name,
+                'pinned_by_name' => $m->pinnedBy?->name,
+                'created_at' => $m->created_at->toIso8601String(),
+            ])
+            ->all();
     }
 
     /**
@@ -257,6 +529,12 @@ class ChatController extends Controller
 
     private function markThreadRead(Conversation $conversation, User $user): void
     {
+        if ($conversation->is_group) {
+            $this->markGroupRead($conversation, $user);
+
+            return;
+        }
+
         $unreadIds = $conversation->messages()
             ->whereNull('read_at')
             ->where('sender_id', '!=', $user->id)
@@ -274,6 +552,46 @@ class ChatController extends Controller
         $conversation->messages()->whereIn('id', $unreadIds)->update(['read_at' => $now]);
 
         broadcast(new MessageStatusUpdated($conversation->id, $unreadIds->all(), $now->toIso8601String()));
+
+        // The reader's own badges (sidebar, conversation list, browser tab)
+        // drop at once — on every tab and device — instead of waiting for
+        // the next message or reload.
+        broadcast(new ChatInboxUpdated(
+            recipientId: $user->id,
+            conversationId: $conversation->id,
+            senderName: '',
+            preview: '',
+            read: true,
+        ));
+    }
+
+    /**
+     * A group member's read position jumps to the newest message.
+     */
+    private function markGroupRead(Conversation $conversation, User $user): void
+    {
+        $lastId = $conversation->messages()->max('id');
+        if (! $lastId) {
+            return;
+        }
+
+        $updated = $conversation->memberships()
+            ->where('user_id', $user->id)
+            ->where(fn ($q) => $q->whereNull('last_read_message_id')->orWhere('last_read_message_id', '<', $lastId))
+            ->update(['last_read_message_id' => $lastId]);
+
+        if (! $updated) {
+            return;
+        }
+
+        broadcast(new GroupReadUpdated($conversation->id, $user->id, $lastId));
+        broadcast(new ChatInboxUpdated(
+            recipientId: $user->id,
+            conversationId: $conversation->id,
+            senderName: '',
+            preview: '',
+            read: true,
+        ));
     }
 
     /**
@@ -281,27 +599,81 @@ class ChatController extends Controller
      */
     private function conversationsFor(User $user): array
     {
+        $groupUnread = ConversationMember::query()
+            ->where('conversation_members.user_id', $user->id)
+            ->join('messages', 'messages.conversation_id', '=', 'conversation_members.conversation_id')
+            ->where('messages.sender_id', '!=', $user->id)
+            ->whereNull('messages.unsent_at')
+            ->whereRaw('messages.id > COALESCE(conversation_members.last_read_message_id, 0)')
+            ->groupBy('conversation_members.conversation_id')
+            ->selectRaw('conversation_members.conversation_id, COUNT(*) as unread')
+            ->pluck('unread', 'conversation_id');
+
         return Conversation::query()
-            ->where('user_one_id', $user->id)
-            ->orWhere('user_two_id', $user->id)
+            ->forUser($user->id)
             ->with(['userOne', 'userTwo', 'latestMessage.sender'])
+            ->withCount('memberships')
             ->withCount(['messages as unread_count' => fn ($q) => $q
                 ->whereNull('read_at')
+                ->whereNull('unsent_at')
                 ->where('sender_id', '!=', $user->id)])
             ->get()
             ->sortByDesc(fn (Conversation $c) => $c->latestMessage?->created_at ?? $c->created_at)
             ->values()
             ->map(fn (Conversation $c) => [
-                'id' => $c->id,
-                'other_user' => $this->userSummary($c->otherParticipant($user)),
+                ...$this->conversationSummary($c, $user),
                 'last_message' => $c->latestMessage ? [
-                    'body' => Str::limit($c->latestMessage->body, 80),
+                    'unsent' => $c->latestMessage->unsent_at !== null,
+                    'body' => $c->latestMessage->unsent_at
+                        ? ''
+                        : ($c->latestMessage->body
+                            ? Str::limit($c->latestMessage->body, 80)
+                            : ($c->latestMessage->attachment_name ? '📎 '.$c->latestMessage->attachment_name : '')),
                     'sender_id' => $c->latestMessage->sender_id,
+                    // Only a group's list row says who sent the last message.
+                    'sender_name' => $c->is_group ? Str::before($c->latestMessage->sender->name, ' ') : null,
                     'created_at' => $c->latestMessage->created_at->toIso8601String(),
                 ] : null,
-                'unread_count' => $c->unread_count,
+                'unread_count' => $c->is_group ? (int) ($groupUnread[$c->id] ?? 0) : $c->unread_count,
             ])
             ->all();
+    }
+
+    /**
+     * What the list row and the thread header show: the other person for a
+     * direct chat; the group's name and an initials badge for a group.
+     *
+     * @return array<string, mixed>
+     */
+    private function conversationSummary(Conversation $conversation, User $viewer): array
+    {
+        if ($conversation->is_group) {
+            $initials = collect(preg_split('/\s+/', trim($conversation->name)))
+                ->filter()
+                ->take(2)
+                ->map(fn ($word) => Str::upper(Str::substr($word, 0, 1)))
+                ->join('');
+
+            return [
+                'id' => $conversation->id,
+                'is_group' => true,
+                'name' => $conversation->name,
+                'avatar' => ['name' => $conversation->name, 'initials' => $initials ?: '#', 'avatar_url' => null],
+                'member_count' => $conversation->memberships_count ?? $conversation->memberships()->count(),
+                'other_user' => null,
+            ];
+        }
+
+        $other = $this->userSummary($conversation->otherParticipant($viewer));
+
+        return [
+            'id' => $conversation->id,
+            'is_group' => false,
+            'name' => $other['name'],
+            'avatar' => $other,
+            'member_count' => 2,
+            'other_user' => $other,
+        ];
     }
 
     /**
@@ -368,10 +740,13 @@ class ChatController extends Controller
             'delivered_at' => $message->delivered_at?->toIso8601String(),
             'read_at' => $message->read_at?->toIso8601String(),
             'edited_at' => $message->edited_at?->toIso8601String(),
+            'unsent_at' => $message->unsent_at?->toIso8601String(),
+            'pinned_at' => $message->pinned_at?->toIso8601String(),
             'reactions' => $message->reactionSummary($viewer->id),
             'reply_to' => $message->replyTo ? [
                 'id' => $message->replyTo->id,
                 'body' => Str::limit($message->replyTo->body, 80),
+                'unsent' => $message->replyTo->unsent_at !== null,
                 'sender_name' => $message->replyTo->sender->name,
             ] : null,
             'attachment' => $message->attachment_path ? [

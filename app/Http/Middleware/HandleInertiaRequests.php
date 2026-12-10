@@ -61,7 +61,11 @@ class HandleInertiaRequests extends Middleware
             // Guarded behind auth: guest ordering pages are Inertia pages too,
             // and this count is meaningless (and leaks internal ops data) to
             // an anonymous diner.
-            'pendingOrdersCount' => $request->user() ? Order::where('status', OrderStatus::Pending)->count() : 0,
+            'pendingOrdersCount' => $request->user() ? Order::inDepartment(\App\Support\CurrentDepartment::orRestaurant())->where('status', OrderStatus::Pending)->count() : 0,
+            // Which POS this page works in (App\Support\CurrentDepartment),
+            // for the top bar's "Massage POS" badge and the Superadmin's
+            // Massage / Minibar switch.
+            'department' => fn () => $this->departmentProps($request),
             'unreadChatCount' => $request->user() ? Message::unreadCountForUser($request->user()->id) : 0,
             // THE sidebar, resolved once here from config/navigation.php via
             // App\Support\Navigation — the Blade layout resolves the exact
@@ -84,6 +88,30 @@ class HandleInertiaRequests extends Middleware
             // wanted there since it changes translations app-wide, not just
             // this page's props.
             'csrf_token' => csrf_token(),
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>|null
+     */
+    protected function departmentProps(Request $request): ?array
+    {
+        $department = \App\Support\CurrentDepartment::get();
+
+        if (! $request->user() || ! $department) {
+            return null;
+        }
+
+        $canSwitch = $department->isPos() && $request->user()->role === \App\Enums\UserRole::Superadmin;
+
+        return [
+            'value' => $department->value,
+            'label' => $department->label(),
+            'is_pos' => $department->isPos(),
+            'can_switch' => $canSwitch,
+            'options' => $canSwitch
+                ? array_map(fn (\App\Enums\Department $option) => ['value' => $option->value, 'label' => $option->label()], \App\Enums\Department::posCases())
+                : [],
         ];
     }
 

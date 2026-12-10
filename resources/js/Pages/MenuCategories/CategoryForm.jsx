@@ -2,7 +2,7 @@ import CategoryReferenceList from '@/Components/CategoryReferenceList';
 import { useTranslation } from '@/lib/i18n';
 import { Link } from '@inertiajs/react';
 
-export default function CategoryForm({ title, existingCategories, data, setData, errors, processing, onSubmit, submitLabel }) {
+export default function CategoryForm({ title, existingCategories, cuisineOptions, data, setData, errors, processing, onSubmit, submitLabel }) {
     const t = useTranslation();
 
     return (
@@ -41,6 +41,33 @@ export default function CategoryForm({ title, existingCategories, data, setData,
                                     {errors.sort_order && <p className="text-sm text-red-600 mt-2">{errors.sort_order}</p>}
                                 </div>
                             </div>
+
+                            {/* Restaurant menu only: which cuisine its dishes count toward in Reports. */}
+                            {cuisineOptions && (
+                                <div className="mt-5">
+                                    <span className="block text-sm font-medium text-gray-700">{t('Cuisine')}</span>
+                                    <div role="radiogroup" aria-label={t('Cuisine')} className="mt-1 grid grid-cols-3 gap-2">
+                                        {cuisineOptions.map((option) => {
+                                            const selected = data.cuisine === option.value;
+
+                                            return (
+                                                <button
+                                                    key={option.value}
+                                                    type="button"
+                                                    role="radio"
+                                                    aria-checked={selected}
+                                                    onClick={() => setData('cuisine', option.value)}
+                                                    className={`rounded-md border px-2 py-2 text-sm font-semibold transition focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#8A3330] ${selected ? 'border-[#8A3330] bg-[#8A3330] text-white' : 'border-gray-300 bg-white text-gray-700 hover:border-[#8A3330]/50'}`}
+                                                >
+                                                    {option.label}
+                                                </button>
+                                            );
+                                        })}
+                                    </div>
+                                    <p className="mt-1.5 text-xs text-gray-500">{t('Reports shows sales by cuisine. Drinks, desserts and the like go under Others.')}</p>
+                                    {errors.cuisine && <p className="text-sm text-red-600 mt-2">{errors.cuisine}</p>}
+                                </div>
+                            )}
 
                             <div className="mt-5 flex items-center">
                                 <input

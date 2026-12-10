@@ -69,7 +69,7 @@
 
                 <div x-show="role !== 'superadmin'" class="mt-5">
                     <x-input-label :value="__('Department')" />
-                    <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                    <div class="mt-2 grid gap-2 sm:grid-cols-3">
                         @foreach (\App\Enums\Department::cases() as $department)
                             <label class="flex cursor-pointer items-start gap-3 rounded-xl border border-[#EEE6DC] bg-white p-3.5 transition-colors hover:bg-[#FBF8F4] has-[:checked]:border-[#8A3330] has-[:checked]:bg-[#FBF8F4]">
                                 <input type="radio" name="department" value="{{ $department->value }}" class="mt-0.5 border-gray-300 text-[#8A3330] focus:ring-[#8A3330]" @checked(old('department', $user->department?->value ?? 'restaurant') === $department->value)>

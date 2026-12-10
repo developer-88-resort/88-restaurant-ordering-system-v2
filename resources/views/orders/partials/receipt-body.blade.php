@@ -155,6 +155,10 @@
                 </div>
             @endif
 
+            @if ($invoice->event_vat)
+                <div class="flex justify-between text-xs text-amber-800"><span>{{ __('Event — VAT-exclusive, VAT added') }}</span><span>+{{ number_format($invoice->event_vat_amount, 2) }}</span></div>
+            @endif
+
             @if ($invoice->service_charge_enabled && $invoice->service_charge_amount > 0)
                 <div class="flex justify-between text-xs text-gray-500"><span>{{ __('Service Charge (:pct%)', ['pct' => number_format($invoice->service_charge_percent, 0)]) }}</span><span>{{ number_format($invoice->service_charge_amount, 2) }}</span></div>
             @endif
@@ -226,6 +230,11 @@
                         <span>{{ __('Payment') }} — {{ $payment->displayLabel() }}</span>
                         <span>{{ number_format($payment->amount, 2) }}</span>
                     </div>
+                    @if ((float) $payment->surcharge_amount > 0)
+                        {{-- A foreign card: the surcharge on top, so the receipt matches the card slip. --}}
+                        <div class="flex justify-between text-[10px] text-gray-400"><span class="pl-3">{{ __('Foreign card surcharge') }} ({{ rtrim(rtrim((string) $payment->surcharge_percent, '0'), '.') }}%)</span><span>{{ number_format($payment->surcharge_amount, 2) }}</span></div>
+                        <div class="flex justify-between text-xs font-medium text-gray-700"><span class="pl-3">{{ __('Total charged on card') }}</span><span>{{ number_format((float) $payment->amount + (float) $payment->surcharge_amount, 2) }}</span></div>
+                    @endif
                     @if ($payment->terminal_reference)
                         <div class="flex justify-between text-[10px] text-gray-400"><span class="pl-3">{{ __('Terminal Reference') }}</span><span>{{ $payment->terminal_reference }}</span></div>
                     @endif

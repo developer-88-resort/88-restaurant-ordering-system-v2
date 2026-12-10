@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use Illuminate\Foundation\Http\FormRequest;
 use Illuminate\Validation\Rule;
 
@@ -20,7 +21,7 @@ class StoreDailyMarketPricesRequest extends FormRequest
         return [
             'date' => ['nullable', 'date_format:Y-m-d'],
             'prices' => ['required', 'array', 'min:1'],
-            'prices.*.menu_item_id' => ['required', Rule::exists('menu_items', 'id')->whereNull('deleted_at')],
+            'prices.*.menu_item_id' => ['required', CurrentDepartment::exists('menu_items')->whereNull('deleted_at')],
             // Same 10–10,000 typo guard the menu item form uses — this page
             // exists to catch bad rates, so it cannot be the looser of the
             // two. Blank is allowed and simply means "leave this item on

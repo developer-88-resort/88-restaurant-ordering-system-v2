@@ -27,7 +27,8 @@ class OrderUpdated implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel('orders'),
+            // This order's own POS only ("orders.minibar").
+            new PrivateChannel(($this->order->department ?? \App\Enums\Department::Restaurant)->channel('orders')),
         ];
     }
 

@@ -26,6 +26,10 @@
 --}}
 <div class="center">
     <p class="name">{{ __('Kitchen Order Slip') }}</p>
+    {{-- A Massage or Minibar slip says so: it may print on the restaurant kitchen's printer. --}}
+    @if ($order->department?->isPos())
+        <p class="name">*** {{ mb_strtoupper($order->department->label()) }} ***</p>
+    @endif
     {{-- Only a standalone advance order; one added to this slip is labelled on its own lines. --}}
     @if ($openingQuotation = $order->openingQuotation())
         <p class="muted small">{{ __('Advance Order') }} &middot; {{ $openingQuotation->quotation_number }}</p>

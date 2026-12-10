@@ -100,6 +100,9 @@
             'value' => $brand->value,
             'label' => $brand->label(),
         ])->values(),
+        // Event pricing: VAT-exclusive bill, 12% VAT on top (a corrected
+        // event bill stays an event bill).
+        'eventVat' => (bool) ($paidSnapshot?->event_vat ?? false),
         'lateDiscount' => $lateDiscount,
         'paidTotal' => $paidSnapshot ? (float) $paidSnapshot->total_amount_due : null,
         'initialSelections' => (object) $initialSelections->all(),
@@ -312,6 +315,11 @@
                     <span class="text-gray-500">{{ __('Service Charge') }}</span>
                     <span class="text-gray-900" x-text="'₱' + discountPreview.serviceCharge.toFixed(2)"></span>
                 </div>
+                {{-- Event pricing: the bill is VAT-exclusive, VAT goes on top. --}}
+                <div class="flex justify-between gap-3 tabular-nums text-amber-800" x-show="discountPreview.eventVat > 0" x-cloak>
+                    <span x-text="'{{ __('Add: VAT') }} (' + taxRate.toFixed(0) + '%) — {{ __('event, VAT-exclusive') }}'"></span>
+                    <span x-text="'+₱' + discountPreview.eventVat.toFixed(2)"></span>
+                </div>
                 <div class="flex justify-between gap-3 tabular-nums pt-1 border-t border-slate-100 font-semibold">
                     <span class="text-gray-900">{{ __('Estimated Total Due') }}</span>
                     <span class="text-[#8A3330]" x-text="'₱' + estimatedTotalDue.toFixed(2)"></span>
@@ -340,8 +348,31 @@
 
                 <input type="text" name="note" maxlength="255" placeholder="{{ __('What happened? (optional)') }}"
                        class="min-h-11 w-full text-sm rounded-xl border-slate-200 focus:border-slate-400 focus:ring-slate-200">
+                @if ($paidSnapshot?->event_vat)
+                    <p class="text-xs text-amber-800">{{ __('Event pricing: this bill is VAT-exclusive — VAT stays added on top.') }}</p>
+                @endif
             @else
             @include('orders.partials.payment-rows')
+
+            {{-- ============ EVENT PRICING (VAT-exclusive) ============
+                 For the whole bill and every payment method — not a
+                 surcharge: the 12% is VAT, reported as VAT. --}}
+            <template x-if="isVat && ! complimentary">
+                <div class="rounded-xl border border-amber-200 bg-amber-50/60 px-4 py-3">
+                    <label class="flex cursor-pointer items-start gap-2 text-sm font-medium text-gray-800">
+                        <input type="checkbox" x-model="eventVat" class="mt-0.5 rounded border-slate-300 text-[#8A3330] focus:ring-[#8A3330]/30">
+                        <span>
+                            <span x-text="'{{ __('Event — VAT-exclusive pricing') }} (+' + taxRate.toFixed(0) + '% {{ __('VAT') }})'"></span>
+                            <span class="block text-xs font-normal text-gray-500">{{ __('For events quoted without VAT (e.g. corporate bookings). VAT is added on top of the bill, whatever the payment method.') }}</span>
+                        </span>
+                    </label>
+                    <div x-show="eventVat" x-cloak class="mt-2 space-y-0.5 rounded-lg bg-white/70 px-3 py-2 text-xs tabular-nums text-amber-900">
+                        <div class="flex justify-between gap-3"><span>{{ __('Add: VAT') }}</span><span x-text="'+₱' + discountPreview.eventVat.toFixed(2)"></span></div>
+                        <div class="flex justify-between gap-3 font-semibold"><span>{{ __('Total due') }}</span><span x-text="'₱' + estimatedTotalDue.toFixed(2)"></span></div>
+                    </div>
+                </div>
+            </template>
+            <input type="hidden" name="event_vat" :value="vatOnTop ? 1 : 0">
 
             {{-- ============ BUYER INFO (optional, BIR) ============ --}}
             <div class="pt-3 border-t border-slate-100">
@@ -438,8 +469,10 @@
                     </div>
                     <div class="flex justify-between gap-3 tabular-nums">
                         <dt class="text-gray-500">{{ __('Total Paid') }}</dt>
-                        <dd class="font-medium text-gray-900" x-text="'₱' + totalPaid.toFixed(2)"></dd>
+                        <dd class="font-medium text-gray-900" x-text="'₱' + totalCharged.toFixed(2)"></dd>
                     </div>
+                    <p class="-mt-1 text-right text-[11px] text-amber-700 tabular-nums" x-show="totalSurcharge > 0"
+                       x-text="'{{ __('includes') }} ₱' + totalSurcharge.toFixed(2) + ' {{ __('foreign card surcharge') }}'"></p>
                     <div class="flex justify-between gap-3 tabular-nums" x-show="totalChange > 0">
                         <dt class="text-gray-500">{{ __('Cash Change') }}</dt>
                         <dd class="font-medium text-gray-900" x-text="'₱' + totalChange.toFixed(2)"></dd>
@@ -449,6 +482,8 @@
                         <dd class="font-semibold text-red-600" x-text="'₱' + remainingBalance.toFixed(2)"></dd>
                     </div>
                 </dl>
+                <p x-show="discountPreview.eventVat > 0" x-cloak class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"
+                   x-text="'{{ __('Event, VAT-exclusive') }}: ₱' + (estimatedTotalDue - discountPreview.eventVat).toFixed(2) + ' + {{ __('VAT') }} ₱' + discountPreview.eventVat.toFixed(2) + ' = ₱' + estimatedTotalDue.toFixed(2)"></p>
                 {{-- A foreign card: the surcharge and what to key into the terminal. --}}
                 <template x-for="(card, fIndex) in foreignCardRows" :key="'fc' + fIndex">
                     <p class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-900"

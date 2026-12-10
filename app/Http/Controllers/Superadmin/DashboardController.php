@@ -73,8 +73,11 @@ class DashboardController extends Controller
 
         $unpaidOrders = Order::where('payment_status', PaymentStatus::Unpaid)->count();
 
-        $popularThisWeek = DB::table('order_items')
-            ->join('orders', 'orders.id', '=', 'order_items.order_id')
+        // Through Order, not DB::table, so its department scope applies: each
+        // POS's Overview counts only its own orders (no restaurant breakfast
+        // on the Cosmetics one).
+        $popularThisWeek = Order::query()
+            ->join('order_items', 'orders.id', '=', 'order_items.order_id')
             ->leftJoin('menu_items', 'menu_items.id', '=', 'order_items.menu_item_id')
             ->leftJoin('menu_categories', 'menu_categories.id', '=', 'menu_items.menu_category_id')
             ->where('orders.payment_status', PaymentStatus::Paid->value)
@@ -86,6 +89,7 @@ class DashboardController extends Controller
             )
             ->groupBy('order_items.item_name', 'menu_categories.name')
             ->orderByDesc('total_qty')
+            ->toBase()
             ->first();
 
         $totalSpaces = Space::count();

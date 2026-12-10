@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use Illuminate\Foundation\Http\FormRequest;
 
 class StoreSpaceCategoryRequest extends FormRequest
@@ -17,7 +18,7 @@ class StoreSpaceCategoryRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'area_id' => ['required', 'exists:areas,id'],
+            'area_id' => ['required', CurrentDepartment::exists('areas')],
             'name' => ['required', 'string', 'max:100'],
             'capacity' => ['nullable', 'integer', 'min:1'],
             'rental_fee' => ['nullable', 'numeric', 'min:0'],
