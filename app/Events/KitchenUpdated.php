@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use App\Support\CurrentDepartment;
 use App\Enums\OrderStatus;
 use App\Models\Order;
 use Illuminate\Broadcasting\Channel;
@@ -20,7 +21,8 @@ class KitchenUpdated implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel('kitchen'),
+            // The POS this happened in only ("kitchen.minibar").
+            new PrivateChannel(CurrentDepartment::orRestaurant()->channel('kitchen')),
         ];
     }
 

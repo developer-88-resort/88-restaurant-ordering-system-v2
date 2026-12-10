@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use App\Models\SpaceCategory;
 use App\Support\SpaceNaming;
 use Closure;
@@ -24,7 +25,7 @@ class StoreBulkSpacesRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'category_id' => ['required', 'exists:space_categories,id'],
+            'category_id' => ['required', CurrentDepartment::exists('space_categories')],
             'prefix' => ['nullable', 'string', 'max:30', 'regex:/\S/u', $this->prefixForEmptyCategory(...)],
             'start' => ['required', 'integer', 'min:1', 'max:9999'],
             'count' => ['required', 'integer', 'min:1', 'max:50'],

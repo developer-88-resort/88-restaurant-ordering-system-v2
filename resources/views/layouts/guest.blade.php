@@ -25,7 +25,7 @@
             <x-language-switcher />
         </div>
 
-        <div class="min-h-screen flex items-center justify-center bg-[#F7F0E3] px-6">
+        <div class="min-h-screen flex items-center justify-center {{ request()->routeIs('password.confirm') ? 'bg-slate-50 px-4 pb-8 pt-20 sm:px-8' : 'bg-[#F7F0E3] px-6' }}">
             {{ $slot }}
         </div>
     </body>

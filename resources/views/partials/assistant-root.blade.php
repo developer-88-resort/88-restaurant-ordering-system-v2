@@ -1,10 +1,10 @@
 {{-- Mochi, the floating assistant (resources/js/lib/assistant-widget.jsx),
      for a Superadmin or Admin (not Staff). data-turbo-permanent keeps it,
      and the chat in it, as Turbo changes pages. Both layouts include this.
-     data-departments picks the quick-action chips for this user. --}}
+     data-departments (the POS this page works in) picks the quick-action chips. --}}
 @if (auth()->user()?->isManager())
     <div id="assistant-root" data-turbo-permanent
-         data-departments="{{ collect(\App\Enums\Department::cases())->filter(fn ($department) => auth()->user()->worksIn($department))->map->value->implode(',') }}"
+         data-departments="{{ \App\Support\CurrentDepartment::orRestaurant()->value }}"
          data-chat-url="{{ route('superadmin.assistant.chat') }}"
          data-confirm-url="{{ route('superadmin.assistant.confirm') }}"
          data-alerts-url="{{ route('superadmin.assistant.alerts') }}"></div>

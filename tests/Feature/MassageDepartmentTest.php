@@ -13,7 +13,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 /**
- * The Massage department's own pages: its services (Services Management),
+ * The Massage POS's own pages (Massage keeps them on its POS): its services,
  * orders with a room number, payment taken exactly like the restaurant's
  * checkout, and its money in Reports as its own section.
  */
@@ -33,8 +33,11 @@ class MassageDepartmentTest extends TestCase
     {
         parent::setUp();
 
-        $this->therapist = User::factory()->create(['name' => 'Massage', 'role' => UserRole::Staff, 'department' => Department::Services, 'is_active' => true]);
-        $this->admin = User::factory()->create(['role' => UserRole::Admin, 'department' => Department::Services, 'is_active' => true]);
+        // Every request here is on the POS address (the app's own host).
+        config(['app.pos_host' => parse_url(config('app.url'), PHP_URL_HOST)]);
+
+        $this->therapist = User::factory()->create(['name' => 'Massage', 'role' => UserRole::Staff, 'department' => Department::Massage, 'is_active' => true]);
+        $this->admin = User::factory()->create(['role' => UserRole::Admin, 'department' => Department::Massage, 'is_active' => true]);
         $this->swedish = MassageService::create(['name' => 'M-SWEDDISH', 'price' => '800.00', 'duration_minutes' => 60]);
         $this->signature = MassageService::create(['name' => 'M-SIGNATURE', 'price' => '1000.00']);
     }
@@ -57,25 +60,32 @@ class MassageDepartmentTest extends TestCase
         return $this->actingAs($this->therapist)->post(route('massage.orders.pay', $order), ['payments' => $payments]);
     }
 
-    public function test_massage_has_its_own_sidebar_and_lands_on_its_overview(): void
+    public function test_massage_has_its_own_pages_in_the_sidebar_and_lands_on_its_overview(): void
     {
-        $this->actingAs($this->therapist);
-        $keys = collect(Navigation::forUser($this->therapist))->flatMap(fn ($group) => array_column($group['items'], 'key'))->all();
-
-        $this->assertSame(['massage-overview', 'chat', 'massage-orders', 'massage-services'], $keys);
-        $this->assertSame('massage.dashboard', $this->therapist->homeRouteName());
-
         foreach (['massage.dashboard', 'massage.orders.index', 'massage.orders.create', 'massage.services.index'] as $route) {
-            $this->get(route($route))->assertOk();
+            $this->actingAs($this->therapist)->get(route($route))->assertOk();
         }
+
+        $items = collect(Navigation::forUser($this->therapist))->flatMap(fn ($group) => $group['items'])->keyBy('key');
+
+        $this->assertSame(['overview', 'chat', 'orders', 'menu-items'], $items->keys()->all());
+        $this->assertSame(route('massage.dashboard'), $items['overview']['href']);
+        $this->assertSame(['Massage Orders', route('massage.orders.index')], [$items['orders']['label'], $items['orders']['href']]);
+        $this->assertSame(['Massage Services', route('massage.services.index')], [$items['menu-items']['label'], $items['menu-items']['href']]);
+        $this->assertSame('massage.dashboard', $this->therapist->homeRouteName());
     }
 
-    public function test_restaurant_staff_cannot_open_massage_pages(): void
+    public function test_only_the_massage_pos_opens_massage_pages(): void
     {
-        $cashier = User::factory()->create(['role' => UserRole::Staff, 'department' => Department::Restaurant, 'is_active' => true]);
+        // The Minibar, on the same POS address: not its pages.
+        $arlene = User::factory()->create(['role' => UserRole::Staff, 'department' => Department::Minibar, 'is_active' => true]);
+        $this->actingAs($arlene)->get(route('massage.dashboard'))->assertForbidden();
+        $this->actingAs($arlene)->get(route('massage.orders.index'))->assertForbidden();
 
-        $this->actingAs($cashier)->get(route('massage.dashboard'))->assertForbidden();
-        $this->actingAs($cashier)->get(route('massage.orders.index'))->assertForbidden();
+        // A restaurant account isn't let onto the POS address at all.
+        $cashier = User::factory()->create(['role' => UserRole::Staff, 'department' => Department::Restaurant, 'is_active' => true]);
+        $this->actingAs($cashier)->get(route('massage.orders.index'))->assertRedirect();
+        $this->assertGuest();
     }
 
     public function test_an_order_is_priced_from_the_services_with_the_room_number(): void
@@ -335,7 +345,8 @@ class MassageDepartmentTest extends TestCase
         $this->assertSame(1000.0, $massage['paymentMethodsTotal']);
         $this->assertSame(1600.0, $massage['roomChargesTotal']);
         $this->assertSame(2600.0, $massage['grandTotal']);
-        $response->assertSee('Massage orders, counted separately from the restaurant.')->assertSee($order->order_number);
+        $this->assertSame(2600.0, (float) $response->viewData('totalRevenue'));
+        $response->assertSee('Massage Reports')->assertSee($order->order_number);
 
         $this->actingAs($this->admin)->get(route('superadmin.reports.index'))->assertOk();
     }

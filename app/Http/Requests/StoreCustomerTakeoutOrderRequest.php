@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use App\Http\Requests\Concerns\ValidatesMenuItemAddOnSelections;
 use App\Http\Requests\Concerns\ValidatesMenuItemVariantSelections;
 use Illuminate\Foundation\Http\FormRequest;
@@ -34,7 +35,7 @@ class StoreCustomerTakeoutOrderRequest extends FormRequest
             'items' => ['required', 'array', 'min:1'],
             'items.*.menu_item_id' => [
                 'required',
-                Rule::exists('menu_items', 'id')->whereIn('availability_status', ['available', 'seasonal'])->whereNull('deleted_at'),
+                CurrentDepartment::exists('menu_items')->whereIn('availability_status', ['available', 'seasonal'])->whereNull('deleted_at'),
             ],
             'items.*.menu_item_variant_id' => ['nullable', 'integer'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:99'],

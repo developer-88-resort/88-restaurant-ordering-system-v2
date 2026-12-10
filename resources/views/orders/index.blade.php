@@ -20,7 +20,7 @@
                     <div>
                         <div class="flex flex-wrap items-center gap-2.5">
                             <h2 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                                {{ __('Order Management') }}
+                                {{ \App\Support\CurrentDepartment::get() === \App\Enums\Department::Cosmetics ? __('Cosmetics Orders') : __('Order Management') }}
                             </h2>
 
                             <span class="inline-flex items-center rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-semibold text-slate-600">
@@ -89,11 +89,11 @@
                 }
                 window.location.reload();
             };
-            Echo.private('orders').listen('.OrderUpdated', () => {
+            Echo.private(departmentChannel('orders')).listen('.OrderUpdated', () => {
                 clearTimeout(timer);
                 timer = setTimeout(reload, 800);
             });
-            turboCleanup(() => { clearTimeout(timer); Echo.leave('orders'); });
+            turboCleanup(() => { clearTimeout(timer); Echo.leave(departmentChannel('orders')); });
         "
         class="hidden"
     ></div>

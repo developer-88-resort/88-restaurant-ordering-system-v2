@@ -4,6 +4,8 @@
         <meta charset="utf-8">
         <meta name="viewport" content="width=device-width, initial-scale=1">
         <meta name="csrf-token" content="{{ csrf_token() }}">
+        {{-- Which POS this page works in: its live-update channels end in it ("kitchen.minibar"). --}}
+        <meta name="pos-department" content="{{ \App\Support\CurrentDepartment::orRestaurant()->value }}">
         {{-- Who this page was drawn for: files drafts per user and marks the
              page as signed-in for resources/js/lib/session-guard.js. --}}
         <meta name="auth-user" content="{{ Auth::id() }}" data-logout-url="{{ route('logout') }}">
@@ -26,7 +28,8 @@
     </head>
     <body class="font-sans antialiased">
         @php
-            $pendingOrdersCount = \App\Models\Order::where('status', \App\Enums\OrderStatus::Pending)->count();
+            // This POS's own, even on Reports (which shows every POS's data).
+            $pendingOrdersCount = \App\Models\Order::inDepartment(\App\Support\CurrentDepartment::orRestaurant())->where('status', \App\Enums\OrderStatus::Pending)->count();
             $unreadChatCount = Auth::check() ? \App\Models\Message::unreadCountForUser(Auth::id()) : 0;
         @endphp
         <div
@@ -44,12 +47,12 @@
             }"
             x-init="
                 $watch('sidebarCollapsed', value => localStorage.setItem('sidebarCollapsed', value ? '1' : '0'));
-                Echo.private('kitchen').listen('.KitchenUpdated', (e) => { pendingOrdersCount = e.pending_orders_count; });
-                Echo.private('staff-alerts').listen('.StaffAssistanceRequested', (e) => pushStaffAlert(e.message));
+                Echo.private(departmentChannel('kitchen')).listen('.KitchenUpdated', (e) => { pendingOrdersCount = e.pending_orders_count; });
+                Echo.private(departmentChannel('staff-alerts')).listen('.StaffAssistanceRequested', (e) => pushStaffAlert(e.message));
                 Echo.private('chat-inbox.{{ Auth::id() }}').listen('.ChatInboxUpdated', (e) => { unreadChatCount = e.unread_count; });
-                turboCleanup(() => { Echo.leave('kitchen'); Echo.leave('staff-alerts'); Echo.leave('chat-inbox.{{ Auth::id() }}'); });
+                turboCleanup(() => { Echo.leave(departmentChannel('kitchen')); Echo.leave(departmentChannel('staff-alerts')); Echo.leave('chat-inbox.{{ Auth::id() }}'); });
             "
-            class="min-h-screen {{ request()->routeIs('massage.services.index', 'massage.orders.index', 'massage.orders.create', 'orders.index', 'orders.create', 'orders.show', 'areas.index', 'spaces.create', 'superadmin.reports.index', 'superadmin.users.index', 'superadmin.users.create', 'superadmin.audit-logs.index', 'superadmin.settings.edit', 'superadmin.rooms.index', 'kitchen.index') ? 'bg-[#F6F7F9]' : 'bg-[#F7F0E3]' }}"
+            class="min-h-screen {{ request()->routeIs('massage.services.index', 'massage.orders.index', 'massage.orders.create', 'massage.orders.show', 'orders.index', 'orders.create', 'orders.show', 'areas.index', 'spaces.create', 'superadmin.reports.index', 'superadmin.users.index', 'superadmin.users.create', 'superadmin.audit-logs.index', 'superadmin.settings.edit', 'superadmin.rooms.index', 'kitchen.index') ? 'bg-[#F6F7F9]' : 'bg-[#F7F0E3]' }}"
         >
 
             {{-- Top bar --}}
@@ -74,6 +77,7 @@
                         <span class="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold uppercase tracking-wide bg-[#F3E1DC] text-[#8A3330]">
                             {{ Auth::user()->role->label() }}
                         </span>
+                        <x-pos-badge />
                     </div>
 
                     {{-- On a phone the buttons shrink to icons, so the logo keeps its room. --}}

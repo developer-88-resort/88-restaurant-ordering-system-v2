@@ -2,7 +2,9 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToDepartment;
 use App\Concerns\LogsAuditActivity;
+use App\Enums\Cuisine;
 use App\Enums\MenuItemAvailability;
 use App\Enums\PricingType;
 use App\Services\WeighedItemReadiness;
@@ -15,6 +17,8 @@ use Illuminate\Support\Collection;
 
 class MenuItem extends Model
 {
+    use BelongsToDepartment;
+
     use LogsAuditActivity, SoftDeletes;
 
     protected $fillable = [
@@ -77,6 +81,9 @@ class MenuItem extends Model
             'is_best_seller' => 'boolean',
             'sort_order' => 'integer',
             'availability_status' => MenuItemAvailability::class,
+            // Reports' Sales by Cuisine only; null follows the category's.
+            // Not fillable: set by data, never by the menu forms.
+            'cuisine' => Cuisine::class,
         ];
     }
 
@@ -264,5 +271,10 @@ class MenuItem extends Model
     protected function auditLabel(): string
     {
         return 'Menu Item';
+    }
+
+    protected function departmentParent(): ?Model
+    {
+        return $this->menu_category_id ? MenuCategory::withoutGlobalScope('department')->find($this->menu_category_id) : null;
     }
 }

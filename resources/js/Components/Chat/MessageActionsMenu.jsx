@@ -61,7 +61,7 @@ export default function MessageActionsMenu({ items, anchorRect, align = 'left', 
                     key={item.label}
                     type="button"
                     onClick={() => { item.onClick(); onClose(); }}
-                    className="flex w-full items-center px-3 py-2 text-left text-sm text-[#251C19] hover:bg-[#F3E1DC]/50"
+                    className={`flex w-full items-center px-3 py-2 text-left text-sm hover:bg-[#F3E1DC]/50 ${item.destructive ? 'text-red-600' : 'text-[#251C19]'}`}
                 >
                     {item.label}
                 </button>

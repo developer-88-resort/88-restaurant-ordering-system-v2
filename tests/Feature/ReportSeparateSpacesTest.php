@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Enums\Department;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\UserRole;
@@ -16,8 +17,9 @@ use Tests\TestCase;
 
 /**
  * The Korean resto (KOLD-R tables in "Korean-OLDTB", plus its old archived
- * "Korean resto -R1 n" tables) and the minibar (MN-T tables in "MINIBAR-MN")
- * are tallied on their own. Which section a payment lands in is decided by
+ * "Korean resto -R1 n" tables) is tallied on its own. The minibar (MN-T
+ * tables in "MINIBAR-MN") now belongs to the Minibar POS, whose Reports are
+ * its own, on the POS address, and out of the restaurant's altogether. Which section a payment lands in is decided by
  * the table only — an order the resto's account rings up on a KR table
  * stays in the main tally.
  */
@@ -43,7 +45,8 @@ class ReportSeparateSpacesTest extends TestCase
 
         $this->kr = $this->table('KR', 'KR 1');
         $this->kold = $this->table('Korean-OLDTB', 'KOLD-R 1');
-        $this->minibar = $this->table('MINIBAR-MN', 'MN-T 1');
+        // Moved into the Minibar POS (see the split_massage_and_minibar migration).
+        $this->minibar = $this->table('MINIBAR-MN', 'MN-T 1', Department::Minibar);
 
         $this->oldKoreanResto = Space::create([
             'area_id' => $this->kr->area_id, 'category_id' => $this->kr->category_id,
@@ -51,9 +54,9 @@ class ReportSeparateSpacesTest extends TestCase
         ]);
     }
 
-    private function table(string $category, string $name): Space
+    private function table(string $category, string $name, Department $department = Department::Restaurant): Space
     {
-        $area = Area::create(['name' => $category, 'slug' => strtolower($category), 'sort_order' => 1, 'is_active' => true]);
+        $area = Area::create(['name' => $category, 'slug' => strtolower($category), 'department' => $department, 'sort_order' => 1, 'is_active' => true]);
         $cat = SpaceCategory::create(['area_id' => $area->id, 'name' => $category, 'slug' => strtolower($category), 'is_active' => true]);
 
         return Space::create(['area_id' => $area->id, 'category_id' => $cat->id, 'name' => $name, 'status' => 'available', 'sort_order' => 1]);
@@ -69,6 +72,7 @@ class ReportSeparateSpacesTest extends TestCase
             'total_amount' => $amount,
             'area_id' => $space?->area_id,
             'space_id' => $space?->id,
+            'department' => $space?->department ?? Department::Restaurant,
             'created_by' => $by?->id,
         ]);
 
@@ -90,7 +94,6 @@ class ReportSeparateSpacesTest extends TestCase
             ->get(route('superadmin.reports.index', ['range' => 'month']))
             ->assertOk()
             ->assertSee('Korean-OLDTB')
-            ->assertSee('MINIBAR-MN')
             ->original
             ->getData();
     }
@@ -111,7 +114,7 @@ class ReportSeparateSpacesTest extends TestCase
         $this->paid($this->kold, PaymentMethod::BankTransfer, '180.00');
         $this->paid($this->oldKoreanResto, PaymentMethod::RoomCharge, '126.00', $this->darlene, ['charged_to' => 'Room 104']);
 
-        $this->paid($this->minibar, PaymentMethod::Card, '500.00');
+        $this->paid($this->minibar, PaymentMethod::Card, '500.00'); // Minibar POS → its own Reports
 
         $data = $this->reportData();
 
@@ -123,7 +126,8 @@ class ReportSeparateSpacesTest extends TestCase
         $this->assertSame(1530.0, $data['roomChargesTotal']);
 
         $sections = $data['separateSections'];
-        $this->assertSame(['korean_oldtb', 'minibar'], $sections->keys()->all());
+        // The outlets, then Breakfast; Minibar and Massage have their own Reports.
+        $this->assertSame(['korean_oldtb', 0], $sections->keys()->all());
 
         $korean = $sections['korean_oldtb'];
         $this->assertSame('Korean-OLDTB', $korean['label']);
@@ -132,9 +136,34 @@ class ReportSeparateSpacesTest extends TestCase
         $this->assertSame(126.0, $korean['roomChargesTotal']);
         $this->assertSame(656.0, $korean['grandTotal']);
 
-        $minibar = $sections['minibar'];
-        $this->assertSame(500.0, $this->byMethod($minibar)['card']->total_amount);
-        $this->assertSame(500.0, $minibar['grandTotal']);
+        // Every room charge front desk bills: IHAWAN's 1,530 and the
+        // Korean resto's 126 — the Minibar's are not in here.
+        $this->assertSame(1656.0, (float) collect($data['allRoomCharges']['byOutlet'])->sum('total'));
+    }
+
+    public function test_the_minibar_has_its_own_reports_on_the_pos(): void
+    {
+        config(['app.pos_host' => 'pos.test']);
+        $this->paid($this->kr, PaymentMethod::Cash, '1000.00');
+        $this->paid($this->minibar, PaymentMethod::Card, '500.00');
+        $this->paid($this->minibar, PaymentMethod::RoomCharge, '250.00', null, ['charged_to' => 'Room 2']);
+        $arlene = User::factory()->create(['role' => UserRole::Admin, 'department' => Department::Minibar, 'is_active' => true]);
+
+        $data = $this->actingAs($arlene)
+            ->get('http://pos.test'.route('superadmin.reports.index', ['range' => 'month'], absolute: false))
+            ->assertOk()
+            ->assertSee('Minibar Reports')
+            ->assertDontSee('Korean-OLDTB')
+            ->assertDontSee(__('Weighed Lines'))
+            ->original
+            ->getData();
+
+        // Only the Minibar's own orders, as the main tally, no sections.
+        $this->assertSame(500.0, $data['paymentMethodsTotal']);
+        $this->assertSame(250.0, $data['roomChargesTotal']);
+        $this->assertSame(750.0, (float) $data['totalRevenue']);
+        $this->assertSame([], $data['separateSections']->keys()->all());
+        $this->assertSame('Minibar', $data['mainLabel']);
     }
 
     public function test_an_archived_old_korean_resto_table_still_counts_in_its_section(): void

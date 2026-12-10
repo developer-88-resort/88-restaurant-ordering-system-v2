@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToDepartment;
 use App\Concerns\LogsAuditActivity;
 use App\Enums\QuotationStatus;
 use Illuminate\Database\Eloquent\Model;
@@ -16,6 +17,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  */
 class Quotation extends Model
 {
+    use BelongsToDepartment;
+
     use LogsAuditActivity;
 
     protected $fillable = [
@@ -95,5 +98,10 @@ class Quotation extends Model
     protected function auditIdentifier(): string
     {
         return $this->quotation_number;
+    }
+
+    protected function departmentParent(): ?Model
+    {
+        return $this->space_id ? Space::withoutGlobalScope('department')->find($this->space_id) : null;
     }
 }

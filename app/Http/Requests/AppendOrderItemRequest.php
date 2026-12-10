@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use App\Enums\AmountSource;
 use App\Enums\LineType;
 use App\Enums\OrderItemConfirmationStatus;
@@ -36,7 +37,7 @@ class AppendOrderItemRequest extends FormRequest
         $isWeighed = $this->isWeighed();
 
         return [
-            'menu_item_id' => ['required', Rule::exists('menu_items', 'id')->whereNull('deleted_at')],
+            'menu_item_id' => ['required', CurrentDepartment::exists('menu_items')->whereNull('deleted_at')],
             // A price-less variant is the menu's "----": listed, never sold.
             'variant_id' => ['nullable', 'integer', Rule::exists('menu_item_variants', 'id')->whereNotNull('price')],
             'quantity' => [Rule::requiredIf(! $isWeighed), 'integer', 'min:1', 'max:999'],

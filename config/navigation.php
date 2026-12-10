@@ -24,8 +24,19 @@
  * 'members_only' (optional) - shown only to that department's own Admin/Staff,
  * not to a Superadmin (who sees the department through its own group).
  *
- * 'department' (optional) - only that department's Admin/Staff see the item
- * (App\Enums\Department); a Superadmin sees every department.
+ * 'department' (optional) - a page only that POS has (Weigh & Order and
+ * Promotions are the restaurant's): shown only while working in it
+ * (App\Support\CurrentDepartment), a Superadmin included. Every other item
+ * shows on every POS, each on its own data.
+ *
+ * 'except_departments' (optional) - hidden while working in one of these
+ * POS (Massage and Minibar have no Kitchen or Quotations).
+ *
+ * 'overrides' (optional) - per POS, what the item opens instead while
+ * working in it (label, route, active, inertia, badge), in the same place in
+ * the sidebar. Massage keeps its own pages and names from before its POS:
+ * its Overview, Massage Orders and Massage Services. Cosmetics only renames
+ * two: Cosmetics Orders and Products.
  *
  * 'icon' is a key, not markup — each render stack keeps its own small SVG
  * lookup by that key (Blade: resources/views/components/sidebar-icon.blade.php,
@@ -43,26 +54,16 @@ return [
             'permission' => null,
             'items' => [
                 [
-                    // A Massage account's own page, in the restaurant's place.
-                    'key' => 'massage-overview',
-                    'label' => 'Overview',
-                    'icon' => 'overview',
-                    'route' => 'massage.dashboard',
-                    'active' => ['massage.dashboard'],
-                    'inertia' => true,
-                    'permission' => null,
-                    'department' => 'services',
-                    'members_only' => true,
-                ],
-                [
                     'key' => 'overview',
-                    'department' => 'restaurant',
                     'label' => 'Overview',
                     'icon' => 'overview',
                     'route' => 'superadmin.dashboard',
                     'active' => ['superadmin.dashboard'],
                     'inertia' => true,
                     'permission' => null,
+                    'overrides' => [
+                        'massage' => ['route' => 'massage.dashboard', 'active' => ['massage.dashboard'], 'inertia' => true],
+                    ],
                 ],
                 [
                     'key' => 'chat',
@@ -82,21 +83,12 @@ return [
             'permission' => null,
             'items' => [
                 [
-                    // A Massage account's own page, in the restaurant's place.
-                    'key' => 'massage-orders',
-                    'label' => 'Massage Orders',
-                    'icon' => 'orders',
-                    'route' => 'massage.orders.index',
-                    'active' => ['massage.orders.*'],
-                    'inertia' => false,
-                    'permission' => null,
-                    'department' => 'services',
-                    'members_only' => true,
-                ],
-                [
                     'key' => 'orders',
-                    'department' => 'restaurant',
                     'label' => 'Order Management',
+                    'overrides' => [
+                        'massage' => ['label' => 'Massage Orders', 'route' => 'massage.orders.index', 'active' => ['massage.orders.*'], 'inertia' => false, 'badge' => null],
+                        'cosmetics' => ['label' => 'Cosmetics Orders'],
+                    ],
                     'icon' => 'orders',
                     'route' => 'orders.index',
                     'active' => ['orders.*'],
@@ -151,7 +143,7 @@ return [
                 ],
                 [
                     'key' => 'kitchen',
-                    'department' => 'restaurant',
+                    'except_departments' => ['massage', 'cosmetics'],
                     'label' => 'Kitchen',
                     'icon' => 'kitchen',
                     'route' => 'kitchen.index',
@@ -162,7 +154,7 @@ return [
                 ],
                 [
                     'key' => 'quotations',
-                    'department' => 'restaurant',
+                    'except_departments' => ['massage', 'minibar', 'cosmetics'],
                     'label' => 'Quotations',
                     'icon' => 'quotations',
                     'route' => 'quotations.index',
@@ -172,7 +164,10 @@ return [
                 ],
                 [
                     'key' => 'spaces',
-                    'department' => 'restaurant',
+                    // Massage doesn't use Spaces for now (it takes a room number),
+                    // nor Cosmetics (walk-in sales); remove it here and on the
+                    // spaces.index route to bring it back.
+                    'except_departments' => ['massage', 'cosmetics'],
                     'label' => 'Spaces',
                     'icon' => 'spaces',
                     'route' => 'spaces.index',
@@ -188,21 +183,12 @@ return [
             'permission' => null,
             'items' => [
                 [
-                    // A Massage account's own page, in the restaurant's place.
-                    'key' => 'massage-services',
-                    'label' => 'Massage Services',
-                    'icon' => 'menu',
-                    'route' => 'massage.services.index',
-                    'active' => ['massage.services.*'],
-                    'inertia' => false,
-                    'permission' => null,
-                    'department' => 'services',
-                    'members_only' => true,
-                ],
-                [
                     'key' => 'menu-items',
-                    'department' => 'restaurant',
                     'label' => 'Menu Management',
+                    'overrides' => [
+                        'massage' => ['label' => 'Massage Services', 'route' => 'massage.services.index', 'active' => ['massage.services.*'], 'inertia' => false],
+                        'cosmetics' => ['label' => 'Products'],
+                    ],
                     'icon' => 'menu',
                     'route' => 'menu-items.index',
                     'active' => ['menu-items.*', 'menu-categories.*'],
@@ -232,40 +218,6 @@ return [
                     'active' => ['superadmin.promotions.*'],
                     'inertia' => true,
                     'permission' => 'promotions',
-                ],
-            ],
-        ],
-        [
-            'key' => 'massage',
-            'label' => 'Massage',
-            'permission' => 'superadmin',
-            'items' => [
-                [
-                    'key' => 'superadmin-massage-overview',
-                    'label' => 'Overview',
-                    'icon' => 'overview',
-                    'route' => 'massage.dashboard',
-                    'active' => ['massage.dashboard'],
-                    'inertia' => true,
-                    'permission' => 'superadmin',
-                ],
-                [
-                    'key' => 'superadmin-massage-orders',
-                    'label' => 'Massage Orders',
-                    'icon' => 'orders',
-                    'route' => 'massage.orders.index',
-                    'active' => ['massage.orders.*'],
-                    'inertia' => false,
-                    'permission' => 'superadmin',
-                ],
-                [
-                    'key' => 'superadmin-massage-services',
-                    'label' => 'Massage Services',
-                    'icon' => 'menu',
-                    'route' => 'massage.services.index',
-                    'active' => ['massage.services.*'],
-                    'inertia' => false,
-                    'permission' => 'superadmin',
                 ],
             ],
         ],

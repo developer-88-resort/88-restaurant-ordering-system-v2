@@ -10,6 +10,7 @@ class PrinterJob extends Model
 {
     protected $fillable = [
         'type',
+        'printer',
         'order_id',
         'payload',
         'status',

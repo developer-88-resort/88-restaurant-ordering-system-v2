@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use App\Support\CurrentDepartment;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -29,7 +30,8 @@ class SpaceOccupancyChanged implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel('spaces'),
+            // The POS this happened in only ("spaces.minibar").
+            new PrivateChannel(CurrentDepartment::orRestaurant()->channel('spaces')),
         ];
     }
 

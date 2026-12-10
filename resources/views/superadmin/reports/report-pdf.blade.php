@@ -56,7 +56,7 @@
             <img class="logo" src="{{ public_path('images/logo.png') }}" width="48" height="48">
         @endif
         <p class="name">{{ $setting->invoiceBusinessName() }}</p>
-        <p class="muted">{{ __('Sales Report') }}</p>
+        <p class="muted">{{ $posReport ? __(':department Sales Report', ['department' => $posReport->label()]) : __('Sales Report') }}</p>
         <p class="period">{{ $rangeLabel }}</p>
     </div>
 
@@ -92,6 +92,8 @@
         </tr>
     </table>
 
+    {{-- The ordering system's orders: the Massage report has its own section instead. --}}
+    @unless ($massageReport)
     <h3>{{ __('Collected by Payment Method') }}</h3>
     {{-- Every collected method has a line, ₱0 included. Room charges are
          not collected here and have their own table below. --}}
@@ -123,7 +125,7 @@
 
     {{-- Where the IHAWAN money came from, area by area. --}}
     @if ($mainAreaBreakdown['rows']->isNotEmpty())
-        <p class="empty">{{ __('Where it comes from — IHAWAN = every table not tallied in its own section, plus takeout. Collected + Charged (room / locker / kubo) = that area\'s Sales by Area.') }}</p>
+        <p class="empty">{{ $posReport ? __('Where it comes from — every :main order, by area. Collected + Charged (room / locker / kubo) = that area\'s Sales by Area.', ['main' => $mainLabel]) : __('Where it comes from — IHAWAN = every table not tallied in its own section, plus takeout. Collected + Charged (room / locker / kubo) = that area\'s Sales by Area.') }}</p>
         <table class="data">
             <thead>
                 <tr><th>{{ __('Area') }}</th><th class="right">{{ __('Collected') }}</th><th class="right">{{ __('Charged') }}</th><th class="right">{{ __('Total sales') }}</th></tr>
@@ -138,7 +140,7 @@
                     </tr>
                 @endforeach
                 <tr>
-                    <td><strong>{{ __('IHAWAN') }}</strong></td>
+                    <td><strong>{{ $mainLabel }}</strong></td>
                     <td class="right"><strong>&#8369;{{ number_format($mainAreaBreakdown['collected'], 2) }}</strong></td>
                     <td class="right"><strong>&#8369;{{ number_format($mainAreaBreakdown['charged'], 2) }}</strong></td>
                     <td class="right"><strong>&#8369;{{ number_format($mainAreaBreakdown['total'], 2) }}</strong></td>
@@ -146,6 +148,7 @@
             </tbody>
         </table>
     @endif
+    @endunless
 
     {{-- Every room charge of the period, all outlets together — the total
          that tallies against the front desk's postings. --}}
@@ -211,8 +214,10 @@
             ])
         @endif
     @endforeach
+    {{-- The ordering system's orders: the Massage report has its own section instead. --}}
+    @unless ($massageReport)
     {{-- Each room charge, for the front desk to bill against. --}}
-    <h3>{{ __('Room Charges — Main tables (IHAWAN)') }}</h3>
+    <h3>{{ $posReport ? __('Room Charges — :main', ['main' => $mainLabel]) : __('Room Charges — Main tables (IHAWAN)') }}</h3>
     @if ($roomCharges->isEmpty())
         <p class="empty">{{ __('No room charges in this period.') }}</p>
     @else
@@ -248,7 +253,7 @@
 
     {{-- The main tables' own Locker / Kubo charges, like Room Charges above. --}}
     @foreach ($mainSpotCharges as $spotMain)
-        <h3>{{ \Illuminate\Support\Str::plural($spotMain['label']) }} — {{ __('Main tables (IHAWAN)') }}</h3>
+        <h3>{{ \Illuminate\Support\Str::plural($spotMain['label']) }} — {{ $posReport ? $mainLabel : __('Main tables (IHAWAN)') }}</h3>
         @if ($spotMain['count'] === 0)
             <p class="empty">{{ __('No :methods in this period.', ['methods' => mb_strtolower(\Illuminate\Support\Str::plural($spotMain['label']))]) }}</p>
         @else
@@ -260,6 +265,7 @@
             ])
         @endif
     @endforeach
+    @endunless
     {{-- Korean resto tables, on their own — none of it is in the two
          tables above. --}}
     @foreach ($separateSections as $separateSales)
@@ -347,6 +353,8 @@
         @endif
     @endforeach
 
+    {{-- The ordering system's orders: the Massage report has its own section instead. --}}
+    @unless ($massageReport)
     <h3>{{ __('Tax & Discount Summary') }}</h3>
     <table class="stat-table">
         <tr>
@@ -399,6 +407,10 @@
                 <div class="stat-value revenue">&#8369;{{ number_format($taxSummary['totalDiscounts'], 2) }}</div>
             </td>
             <td>
+                <div class="stat-label">{{ __('SC/PWD VAT Exemption') }}</div>
+                <div class="stat-value">&#8369;{{ number_format($taxSummary['vatExemptionAmount'], 2) }}</div>
+            </td>
+            <td>
                 <div class="stat-label">{{ __('Service Charges') }}</div>
                 <div class="stat-value">&#8369;{{ number_format($taxSummary['serviceCharges'], 2) }}</div>
             </td>
@@ -449,6 +461,9 @@
         </table>
     @endif
 
+    {{-- The restaurant's Sales by Cuisine lists every dish, so Best-Selling
+         Items is only on a POS's report. --}}
+    @unless ($cuisineSales)
     <h3>{{ __('Best-Selling Items') }}</h3>
     @if ($bestSellers->isEmpty())
         <p class="empty">{{ __('No item sales for this period.') }}</p>
@@ -475,6 +490,7 @@
             </tbody>
         </table>
     @endif
+    @endunless
 
     <h3>{{ __('Sales by Category') }}</h3>
     @if ($categorySales->isEmpty())
@@ -497,13 +513,13 @@
     @endif
 
     <h3>{{ __('Sales by Area') }}</h3>
-    <p class="empty">{{ __('Invoices issued in the period, after discounts — adds up to Net Collected. Massage is counted in its own section.') }}</p>
+    <p class="empty">{{ __('Invoices issued in the period: Gross − discounts − SC/PWD VAT exemption + event VAT = Net Collected.') }}</p>
     @if ($areaSales->isEmpty())
         <p class="empty">{{ __('No area sales for this period.') }}</p>
     @else
         <table class="data">
             <thead>
-                <tr><th>{{ __('Area') }}</th><th class="right">{{ __('Orders') }}</th><th class="right">{{ __('Gross') }}</th><th class="right">{{ __('Less discounts') }}</th><th class="right">{{ __('Net Collected') }}</th><th class="right percent-col">%</th></tr>
+                <tr><th>{{ __('Area') }}</th><th class="right">{{ __('Orders') }}</th><th class="right">{{ __('Gross') }}</th><th class="right">{{ __('Less discounts') }}</th><th class="right">{{ __('Less SC/PWD VAT exemption') }}</th>@if ($areaSales->sum('event_vat') > 0)<th class="right">{{ __('+ Event VAT') }}</th>@endif<th class="right">{{ __('Net Collected') }}</th><th class="right percent-col">%</th></tr>
             </thead>
             <tbody>
                 @foreach ($areaSales as $area)
@@ -511,7 +527,9 @@
                         <td>{{ $area->area_name }}</td>
                         <td class="right">{{ $area->order_count }}</td>
                         <td class="right">&#8369;{{ number_format($area->gross_sales, 2) }}</td>
-                        <td class="right">{{ $area->less > 0 ? '-'.number_format($area->less, 2) : '—' }}</td>
+                        <td class="right">{{ $area->discounts > 0 ? '-'.number_format($area->discounts, 2) : '—' }}</td>
+                        <td class="right">{{ $area->vat_exemption > 0 ? '-'.number_format($area->vat_exemption, 2) : '—' }}</td>
+                        @if ($areaSales->sum('event_vat') > 0)<td class="right">{{ $area->event_vat > 0 ? '+'.number_format($area->event_vat, 2) : '—' }}</td>@endif
                         <td class="right">&#8369;{{ number_format($area->total_revenue, 2) }}</td>
                         <td class="right">{{ number_format($area->percent, 0) }}%</td>
                     </tr>
@@ -520,7 +538,9 @@
                     <td><strong>{{ __('Total') }}</strong></td>
                     <td class="right"><strong>{{ $areaSales->sum('order_count') }}</strong></td>
                     <td class="right"><strong>&#8369;{{ number_format($areaSales->sum('gross_sales'), 2) }}</strong></td>
-                    <td class="right"><strong>-{{ number_format($areaSales->sum('less'), 2) }}</strong></td>
+                    <td class="right"><strong>-{{ number_format($areaSales->sum('discounts'), 2) }}</strong></td>
+                    <td class="right"><strong>-{{ number_format($areaSales->sum('vat_exemption'), 2) }}</strong></td>
+                    @if ($areaSales->sum('event_vat') > 0)<td class="right"><strong>+{{ number_format($areaSales->sum('event_vat'), 2) }}</strong></td>@endif
                     <td class="right"><strong>&#8369;{{ number_format($areaSales->sum('total_revenue'), 2) }}</strong></td>
                     <td></td>
                 </tr>
@@ -528,6 +548,105 @@
         </table>
     @endif
 
+    @if ($cuisineSales)
+        <h3>{{ __('Sales by Cuisine') }}</h3>
+        <p class="empty">{{ __('Each dish counts by its menu category\'s cuisine; together they make Net Collected.') }}</p>
+        <table class="data">
+            <thead>
+                <tr><th>{{ __('Cuisine') }}</th><th class="right">{{ __('Item sales') }}</th><th class="right">{{ __('Net Collected') }}</th><th class="right percent-col">%</th></tr>
+            </thead>
+            <tbody>
+                @foreach ($cuisineSales['rows'] as $row)
+                    <tr>
+                        <td>{{ $row['label'] }}</td>
+                        <td class="right">&#8369;{{ number_format($row['item_sales'], 2) }}</td>
+                        <td class="right">&#8369;{{ number_format($row['net'], 2) }}</td>
+                        <td class="right">{{ number_format($row['percent'], 1) }}%</td>
+                    </tr>
+                @endforeach
+                <tr>
+                    <td><strong>{{ __('Total Restaurant Sales') }}</strong></td>
+                    <td class="right"><strong>&#8369;{{ number_format($cuisineSales['item_sales'], 2) }}</strong></td>
+                    <td class="right"><strong>&#8369;{{ number_format($cuisineSales['net'], 2) }}</strong></td>
+                    <td></td>
+                </tr>
+            </tbody>
+        </table>
+
+        @if (count($cuisineSales['daily']) > 1)
+            <table class="data">
+                <thead>
+                    <tr><th>{{ __('Date') }}</th>@foreach ($cuisineSales['rows'] as $row)<th class="right">{{ $row['label'] }}</th>@endforeach<th class="right">{{ __('Total') }}</th></tr>
+                </thead>
+                <tbody>
+                    @foreach ($cuisineSales['daily'] as $day)
+                        <tr>
+                            <td>{{ \Illuminate\Support\Carbon::parse($day['date'])->format('M d, D') }}</td>
+                            @foreach ($cuisineSales['rows'] as $row)<td class="right">&#8369;{{ number_format($day[$row['key']], 2) }}</td>@endforeach
+                            <td class="right"><strong>&#8369;{{ number_format($day['total'], 2) }}</strong></td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        @endif
+
+        {{-- Dish by dish per cuisine, most sold first. --}}
+        @foreach ($cuisineSales['rows'] as $row)
+            <h3>{{ __(':cuisine — Dishes', ['cuisine' => $row['label']]) }}</h3>
+            @if (empty($row['dishes']))
+                <p class="empty">{{ __('No sales for this period.') }}</p>
+            @else
+                <table class="data">
+                    <thead>
+                        <tr><th>{{ __('Dish') }}</th><th class="right">{{ __('Qty Sold') }}</th><th class="right">{{ __('Item sales') }}</th><th class="right percent-col">%</th></tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($row['dishes'] as $dish)
+                            <tr>
+                                <td>{{ $dish['name'] }}</td>
+                                <td class="right">{{ $dish['weighed'] ? number_format($dish['kg'], 3).' '.__('kg') : $dish['qty'].' '.__('pc') }}</td>
+                                <td class="right">&#8369;{{ number_format($dish['item_sales'], 2) }}</td>
+                                <td class="right">{{ number_format($dish['percent'], 1) }}%</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            @endif
+        @endforeach
+    @endif
+    @endunless
+
+    {{-- Event pricing: bills quoted VAT-exclusive, VAT added on top — its
+         own section, apart from the foreign card surcharge. --}}
+    @if ($taxSummary['eventVatInvoices']->isNotEmpty())
+        <h3>{{ __('Event VAT — VAT-exclusive pricing') }}</h3>
+        <p class="empty">{{ __('Event bills quoted without VAT: the bill, the VAT added on top, and what was paid. Not a surcharge — it is counted as VAT.') }}</p>
+        <table class="data">
+            <thead>
+                <tr><th>{{ __('Order') }}</th><th>{{ __('Area') }}</th><th class="right">{{ __('Bill (VAT-exclusive)') }}</th><th class="right">{{ __('+ VAT') }}</th><th class="right">{{ __('Total paid') }}</th></tr>
+            </thead>
+            <tbody>
+                @foreach ($taxSummary['eventVatInvoices'] as $event)
+                    <tr>
+                        <td>{{ $event->order_number }} <span class="empty">{{ $event->invoice_number }}{{ $event->buyer_name ? ' · '.$event->buyer_name : '' }}</span></td>
+                        <td>{{ $event->area_name }}</td>
+                        <td class="right">&#8369;{{ number_format($event->bill, 2) }}</td>
+                        <td class="right">+{{ number_format($event->vat_added, 2) }}</td>
+                        <td class="right">&#8369;{{ number_format($event->total, 2) }}</td>
+                    </tr>
+                @endforeach
+                <tr>
+                    <td colspan="2"><strong>{{ __('Total') }}</strong></td>
+                    <td class="right"><strong>&#8369;{{ number_format($taxSummary['eventVatInvoices']->sum('bill'), 2) }}</strong></td>
+                    <td class="right"><strong>+{{ number_format($taxSummary['eventVatAmount'], 2) }}</strong></td>
+                    <td class="right"><strong>&#8369;{{ number_format($taxSummary['eventVatInvoices']->sum('total'), 2) }}</strong></td>
+                </tr>
+            </tbody>
+        </table>
+    @endif
+
+    {{-- Weighing is the restaurant's alone: not on a POS's own report. --}}
+    @unless ($posReport)
     <h3>{{ __('Weighed Items') }}</h3>
     @if ($weighedItems->isEmpty())
         <p class="empty">{{ __('No weighed-item sales for this period.') }}</p>
@@ -557,6 +676,7 @@
             </tbody>
         </table>
     @endif
+    @endunless
 
     <p class="footer">{{ __('Generated') }} {{ now()->format('M d, Y g:i A') }}</p>
 </body>

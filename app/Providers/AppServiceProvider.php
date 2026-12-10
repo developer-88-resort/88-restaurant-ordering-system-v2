@@ -23,7 +23,10 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // One per request: a fresh request (each test request included)
+        // starts with no department resolved yet.
+        $this->app->scoped(\App\Support\CurrentDepartment::class);
+        $this->app->rebinding('request', fn ($app) => $app->forgetInstance(\App\Support\CurrentDepartment::class));
     }
 
     /**

@@ -269,12 +269,18 @@
             href="{{ route('orders.kitchen-slip.print', ['order' => $order, 'paper' => 'a4']) }}"
             data-turbo="false"
             title="{{ __('Print on A4 with this device\'s printer') }}"
-            class="inline-flex items-center justify-center px-4 py-3 border border-slate-200 text-gray-600 text-sm font-semibold rounded-lg hover:bg-gray-50 transition"
+            @class([
+                'inline-flex items-center justify-center px-4 py-3 border border-slate-200 text-gray-600 text-sm font-semibold rounded-lg hover:bg-gray-50 transition',
+                'col-span-2' => ! \App\Services\Printing\PrinterRouting::allowsDirectPrint($order),
+            ])
         >
             {{ __('Print') }}
         </a>
 
-        {{-- One press, one slip: see resources/js/lib/kitchen-direct-print.js. --}}
+        {{-- One press, one slip: see resources/js/lib/kitchen-direct-print.js.
+             A POS's slip prints only once given a printer (config
+             printing.pos_direct_print), as on the order page. --}}
+        @if (\App\Services\Printing\PrinterRouting::allowsDirectPrint($order))
         <div
             x-data="kitchenDirectPrint(@js([
                 'queueUrl' => route('orders.kitchen-slip.print-thermal', $order),
@@ -297,6 +303,7 @@
                 <span x-show="state === 'waiting'" class="text-amber-700">{{ __('Still printing…') }}</span>
             </button>
         </div>
+        @endif
 
         <x-confirm-form
             :action="route('orders.update-status', $order)"

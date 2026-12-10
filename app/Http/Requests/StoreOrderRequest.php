@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use App\Enums\SpaceStatus;
 use App\Http\Requests\Concerns\ValidatesMenuItemAddOnSelections;
 use App\Http\Requests\Concerns\ValidatesMenuItemVariantSelections;
@@ -31,9 +32,9 @@ class StoreOrderRequest extends FormRequest
         return [
             'order_type' => ['required', 'in:dine_in,takeout'],
             'pax' => ['nullable', 'integer', 'min:1', 'max:999'],
-            'area_id' => ['required_if:order_type,dine_in', 'nullable', 'exists:areas,id'],
-            'space_category_id' => ['required_if:order_type,dine_in', 'nullable', 'exists:space_categories,id'],
-            'space_id' => ['nullable', Rule::exists('spaces', 'id')->whereNull('deleted_at')],
+            'area_id' => ['required_if:order_type,dine_in', 'nullable', CurrentDepartment::exists('areas')],
+            'space_category_id' => ['required_if:order_type,dine_in', 'nullable', CurrentDepartment::exists('space_categories')],
+            'space_id' => ['nullable', CurrentDepartment::exists('spaces')->whereNull('deleted_at')],
             // Empty = start a new slip (the default). Set = add this cart to
             // one of the table's open slips instead.
             'target_order_id' => ['nullable', 'integer'],
@@ -44,7 +45,7 @@ class StoreOrderRequest extends FormRequest
             // person — see withValidator().
             'cart_owner_id' => ['sometimes', 'integer'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.menu_item_id' => ['required', Rule::exists('menu_items', 'id')->whereNull('deleted_at')],
+            'items.*.menu_item_id' => ['required', CurrentDepartment::exists('menu_items')->whereNull('deleted_at')],
             'items.*.menu_item_variant_id' => ['nullable', 'integer'],
             // Up to 999 of one item on one line (an event's 200+ sets).
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:999'],

@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers\Superadmin;
 
+use App\Enums\Cuisine;
+use App\Enums\Department;
 use App\Enums\DiscountType;
 use App\Enums\InvoiceSnapshotStatus;
+use App\Enums\MassageOrderStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
 use App\Http\Controllers\Controller;
+use App\Models\MassageOrder;
 use App\Models\MassagePayment;
 use App\Models\Order;
 use App\Models\OrderInvoiceSnapshot;
@@ -16,6 +20,7 @@ use App\Models\RoomType;
 use App\Models\Space;
 use App\Models\SpaceCategory;
 use App\Models\User;
+use App\Support\CurrentDepartment;
 use App\Support\ReportDateRange;
 use App\Support\WeighedLineQuery;
 use Barryvdh\DomPDF\Facade\Pdf;
@@ -53,8 +58,16 @@ class ReportController extends Controller
             'space_prefixes' => ['Korean resto'],
             'accounts' => ['emails' => ['resto@88hotspring.com'], 'from' => '2026-09-28 00:00:00', 'before' => '2026-09-29 00:00:00'],
         ],
-        'minibar' => ['categories' => ['MINIBAR-MN'], 'space_prefixes' => []],
     ];
+
+    /**
+     * POS with Reports of their own, on their own address (opened from that
+     * POS's sidebar). Their orders are left out of the restaurant's Reports
+     * altogether, which counts the restaurant alone.
+     *
+     * @var list<Department>
+     */
+    public const OWN_REPORTS = [Department::Minibar, Department::Massage, Department::Cosmetics];
 
     /**
      * Breakfast is tallied on its own, whatever table it was served at: an
@@ -77,11 +90,15 @@ class ReportController extends Controller
 
     public function index(Request $request): View
     {
+        CurrentDepartment::limitTo(self::reportDepartments());
+
         return view('superadmin.reports.index', $this->buildReportData($request));
     }
 
     public function pdf(Request $request): Response
     {
+        CurrentDepartment::limitTo(self::reportDepartments());
+
         $data = $this->buildReportData($request);
 
         $pdf = Pdf::loadView('superadmin.reports.report-pdf', $data)->setPaper('a4', 'portrait');
@@ -104,10 +121,75 @@ class ReportController extends Controller
     }
 
     /**
+     * Whose orders this Reports page counts. On a POS with its own Reports
+     * (OWN_REPORTS), that POS's alone; on the main domain, the restaurant
+     * and every POS without its own (Massage), as their own sections.
+     *
+     * @return list<Department>
+     */
+    public static function reportDepartments(): array
+    {
+        $current = CurrentDepartment::orRestaurant();
+
+        if ($current->isPos()) {
+            return [$current];
+        }
+
+        return array_values(array_filter(Department::cases(), fn (Department $department) => ! in_array($department, self::OWN_REPORTS, true)));
+    }
+
+    /**
+     * @return list<string>
+     */
+    protected function departmentValues(): array
+    {
+        return CurrentDepartment::scopedValues() ?? array_map(fn (Department $department) => $department->value, self::reportDepartments());
+    }
+
+    /**
+     * The orders this report counts, for the queries that read invoices
+     * without joining orders.
+     */
+    protected function reportOrderIds(): \Illuminate\Database\Query\Builder
+    {
+        return DB::table('orders')->whereIn('department', $this->departmentValues())->select('id');
+    }
+
+    /**
+     * The main tally as the first outlet of the "All …" charge tables —
+     * none on the Massage Reports, whose orders are all in its own section
+     * (its main tally, the ordering system's, is always empty).
+     *
+     * @return list<array{label: string, rows: \Illuminate\Support\Collection}>
+     */
+    protected function mainOutlet(\Illuminate\Support\Collection $mainRows): array
+    {
+        return CurrentDepartment::orRestaurant() === Department::Massage
+            ? []
+            : [['label' => $this->mainLabel(), 'rows' => $mainRows]];
+    }
+
+    /**
+     * Which POS the main tally is: the restaurant's tables (IHAWAN) on the
+     * main domain, the POS itself on its own Reports.
+     */
+    protected function mainLabel(): string
+    {
+        $current = CurrentDepartment::orRestaurant();
+
+        return $current->isPos() ? $current->label() : __('Main tables (IHAWAN)');
+    }
+
+    /**
      * @return array<string, mixed>
      */
     protected function buildReportData(Request $request): array
     {
+        // A POS's own Reports is just its own orders, as the main tally; the
+        // outlets, Breakfast and Massage sections are the restaurant's.
+        $mainDepartment = CurrentDepartment::orRestaurant();
+        $posReport = $mainDepartment->isPos();
+
         $dateRange = ReportDateRange::resolve($request);
         $start = $dateRange->start;
         $end = $dateRange->end;
@@ -126,7 +208,8 @@ class ReportController extends Controller
         // "Total Orders" used to mean every non-cancelled order while the
         // average beside it divided by the paid ones only, so the two
         // numbers silently disagreed (3 orders, average over 2).
-        $paidOrderCount = (clone $paidOrders)->count();
+        // A split slip is one order however many bills it was paid as.
+        $paidOrderCount = (int) (clone $paidOrders)->distinct()->count(DB::raw('COALESCE(split_parent_id, id)'));
         $averageOrderValue = $paidOrderCount > 0 ? $totalRevenue / $paidOrderCount : 0;
 
         $openOrderCount = self::countableOrders()
@@ -140,13 +223,21 @@ class ReportController extends Controller
             ->where('status', 'cancelled')
             ->count();
 
+        // Massage takes its orders on its own pages (massage_orders), not
+        // the ordering system's: its Reports counts those.
+        $massageReport = $mainDepartment === Department::Massage;
+        if ($massageReport) {
+            ['totalRevenue' => $totalRevenue, 'paidOrderCount' => $paidOrderCount, 'averageOrderValue' => $averageOrderValue,
+                'openOrderCount' => $openOrderCount, 'cancelledOrders' => $cancelledOrders] = $this->massageMetrics($start, $end);
+        }
+
         $comparison = $this->buildComparison($selectedDate, $selectedMonth, $range, [
             'totalRevenue' => $totalRevenue,
             'paidOrderCount' => $paidOrderCount,
             'averageOrderValue' => $averageOrderValue,
             'openOrderCount' => $openOrderCount,
             'cancelledOrders' => $cancelledOrders,
-        ]);
+        ], $massageReport);
 
         // Each separately tallied outlet gets its own section; the main tables
         // are everything else. Scopes run on order_payments joined to orders.
@@ -154,7 +245,7 @@ class ReportController extends Controller
         // by "NOT IN", so it's kept in main explicitly.
         $breakfastMatch = self::breakfastMatch();
 
-        $separateSections = collect(self::SEPARATE_SECTIONS)->map(function (array $section, string $key) use ($start, $end, $breakfastMatch) {
+        $separateSections = collect($posReport ? [] : self::SEPARATE_SECTIONS)->map(function (array $section, string $key) use ($start, $end, $breakfastMatch) {
             $categories = SpaceCategory::whereIn('name', $section['categories'])->get(['id', 'name']);
             $spaceIds = Space::withTrashed()
                 ->where(function ($query) use ($categories, $section) {
@@ -199,7 +290,15 @@ class ReportController extends Controller
 
         $separateSpaceIds = $separateSections->flatMap(fn (array $section) => $section['spaceIds'])->all();
         $accountMatches = $separateSections->pluck('accountMatch')->filter();
-        $mainScope = function ($query) use ($separateSpaceIds, $accountMatches, $breakfastMatch) {
+
+        $mainScope = function ($query) use ($separateSpaceIds, $accountMatches, $breakfastMatch, $mainDepartment, $posReport) {
+            // This report's own POS; Massage has its section below.
+            $query->where('orders.department', $mainDepartment->value);
+
+            if ($posReport) {
+                return;
+            }
+
             $query->where(fn ($query) => $query
                 ->whereNull('orders.space_id')
                 ->orWhereNotIn('orders.space_id', $separateSpaceIds));
@@ -216,12 +315,24 @@ class ReportController extends Controller
         $mainSpotRows = $this->buildSpotChargeRows($start, $end, $mainScope);
         $mainAreaBreakdown = $this->buildAreaBreakdown($start, $end, $mainScope);
 
-        // Breakfast, from whichever table: its own section, after the outlets.
-        $separateSections = $separateSections->push($this->buildBreakfastSection($start, $end, $breakfastMatch));
+        if (! $posReport) {
+            // Breakfast, from whichever table: its own section, after the outlets.
+            $separateSections = $separateSections->push($this->buildBreakfastSection($start, $end, $breakfastMatch));
 
-        // Massage has its own orders and payments (massage_payments), shown
-        // as one more separately counted section, after the outlets above.
-        $separateSections = $separateSections->push($this->buildMassageSection($start, $end));
+            // Every POS without Reports of its own, from its own POS (none
+            // today: Minibar and Massage both have theirs).
+            foreach (Department::posCases() as $department) {
+                if (in_array($department->value, $this->departmentValues(), true)) {
+                    $separateSections->put($department->value, $this->buildDepartmentSection($department, $start, $end, $breakfastMatch));
+                }
+            }
+        }
+
+        // The Massage Reports: Massage's own orders and payments
+        // (massage_payments), collected per method, room and spot charges.
+        if ($massageReport) {
+            $separateSections->put('massage', $this->buildMassageSection($start, $end));
+        }
 
         // Every room charge of the period, whatever table or department it
         // came from, as the one figure front desk's postings tally against.
@@ -232,6 +343,7 @@ class ReportController extends Controller
 
         $bestSellers = DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->whereIn('orders.department', $this->departmentValues())
             ->where('orders.payment_status', PaymentStatus::Paid->value)
             ->whereBetween('orders.created_at', [$start, $end])
             ->select(
@@ -254,6 +366,7 @@ class ReportController extends Controller
 
         $categorySales = DB::table('order_items')
             ->join('orders', 'orders.id', '=', 'order_items.order_id')
+            ->whereIn('orders.department', $this->departmentValues())
             ->leftJoin('menu_items', 'menu_items.id', '=', 'order_items.menu_item_id')
             ->leftJoin('menu_categories', 'menu_categories.id', '=', 'menu_items.menu_category_id')
             ->where('orders.payment_status', PaymentStatus::Paid->value)
@@ -267,6 +380,7 @@ class ReportController extends Controller
             ->get();
 
         $dailySales = DB::table('orders')
+            ->whereIn('department', $this->departmentValues())
             ->where('payment_status', PaymentStatus::Paid->value)
             ->whereNull('merged_into_order_id')
             ->whereBetween('created_at', [$start, $end])
@@ -288,6 +402,7 @@ class ReportController extends Controller
         // like) are shown beside it.
         $areaSales = DB::table('order_invoice_snapshots')
             ->join('orders', 'orders.id', '=', 'order_invoice_snapshots.order_id')
+            ->whereIn('orders.department', $this->departmentValues())
             ->leftJoin('areas', 'areas.id', '=', 'orders.area_id')
             ->where('order_invoice_snapshots.status', InvoiceSnapshotStatus::Active->value)
             ->whereBetween('order_invoice_snapshots.computed_at', [$start, $end])
@@ -295,6 +410,15 @@ class ReportController extends Controller
                 DB::raw("COALESCE(areas.name, '".__('Takeout (no table)')."') as area_name"),
                 DB::raw('COUNT(*) as order_count'),
                 DB::raw('SUM(order_invoice_snapshots.gross_sales) as gross_sales'),
+                // The invoice's own figures, the same ones the receipt prints
+                // and the Tax & Discount cards add up: a discount, and — for
+                // Senior / PWD / Diplomat — the VAT that came off the eligible
+                // food, which is not a discount. (Gross − due used to put both
+                // in "Less discounts", ₱7.50 more than the cards on 2026-10-18.)
+                DB::raw('SUM(order_invoice_snapshots.discount_amount) as discounts'),
+                DB::raw('SUM(order_invoice_snapshots.vat_exemption_amount) as vat_exemption'),
+                // Event pricing: the VAT added on top of a VAT-exclusive bill.
+                DB::raw('SUM(order_invoice_snapshots.event_vat_amount) as event_vat'),
                 DB::raw('SUM(order_invoice_snapshots.total_amount_due) as total_revenue'),
             )
             ->groupBy('area_name')
@@ -302,7 +426,11 @@ class ReportController extends Controller
             ->get()
             ->map(function ($row) {
                 $row->gross_sales = (float) $row->gross_sales;
+                $row->discounts = (float) $row->discounts;
+                $row->vat_exemption = (float) $row->vat_exemption;
+                $row->event_vat = (float) $row->event_vat;
                 $row->total_revenue = (float) $row->total_revenue;
+                // Kept for older callers: everything between gross and due.
                 $row->less = round($row->gross_sales - $row->total_revenue, 2);
 
                 return $row;
@@ -318,6 +446,9 @@ class ReportController extends Controller
 
         $taxSummary = $this->buildTaxSummary($start, $end);
         $weighedItems = $this->buildWeighedItemsSummary($start, $end);
+
+        // Filipino vs Korean food: the restaurant's own Reports only.
+        $cuisineSales = $posReport ? null : $this->buildCuisineSales($start, $end);
 
         return [
             'range' => $range,
@@ -351,8 +482,187 @@ class ReportController extends Controller
             'categorySales' => $categorySales,
             'dailySales' => $dailySales,
             'areaSales' => $areaSales,
+            'cuisineSales' => $cuisineSales,
             'taxSummary' => $taxSummary,
+            // The POS this Reports page is for, when it is one (Minibar), and
+            // what its main tally is called.
+            'posReport' => $posReport ? $mainDepartment : null,
+            'mainLabel' => $posReport ? $mainDepartment->label() : __('IHAWAN'),
+            // Massage's own orders, not the ordering system's: the page shows
+            // its section instead of the ordering system's tables.
+            'massageReport' => $massageReport,
         ];
+    }
+
+    /**
+     * Sales by Cuisine: how much of the period's restaurant sales was
+     * Filipino food, Korean food and everything else (drinks, desserts…),
+     * each from its menu category's cuisine (Menu Management), unless the
+     * dish has its own (menu_items.cuisine).
+     *
+     * On the same basis as Sales by Area — the active invoices issued in the
+     * period, at what was actually due — so Filipino + Korean + Others adds
+     * up to Net Collected to the centavo. An invoice is due for the whole
+     * order, so it is shared across the order's dishes by their line totals
+     * (after cancellations): a discount on a mixed order comes off each
+     * cuisine in proportion. "Item sales" is those line totals themselves.
+     *
+     * @return array{rows: list<array{key: string, label: string, item_sales: float, net: float, percent: float}>, item_sales: float, net: float, daily: list<array<string, mixed>>}
+     */
+    protected function buildCuisineSales(Carbon $start, Carbon $end): array
+    {
+        $invoices = DB::table('order_invoice_snapshots')
+            ->join('orders', 'orders.id', '=', 'order_invoice_snapshots.order_id')
+            ->whereIn('orders.department', $this->departmentValues())
+            ->where('order_invoice_snapshots.status', InvoiceSnapshotStatus::Active->value)
+            ->whereBetween('order_invoice_snapshots.computed_at', [$start, $end])
+            ->groupBy('order_invoice_snapshots.order_id')
+            ->select(
+                'order_invoice_snapshots.order_id',
+                DB::raw('SUM(order_invoice_snapshots.total_amount_due) as due'),
+                DB::raw('MIN(DATE(order_invoice_snapshots.computed_at)) as sale_date'),
+            )
+            ->get();
+
+        // Each order's line totals per cuisine. An add-on line counts with
+        // the dish it was added to; a line with no category is Others.
+        $cancelled = DB::table('order_item_adjustments')
+            ->groupBy('order_item_id')
+            ->select('order_item_id', DB::raw('SUM(reversed_amount) as reversed'), DB::raw('SUM(quantity) as reversed_qty'));
+        $lineTotal = 'order_items.subtotal - COALESCE(cancelled.reversed, 0)';
+        $lineQty = 'order_items.quantity - COALESCE(cancelled.reversed_qty, 0)';
+        $lineGrams = 'COALESCE(order_items.weight_grams, 0) - COALESCE(order_items.tare_grams, 0)';
+
+        $keys = array_map(fn (Cuisine $cuisine) => $cuisine->value, Cuisine::cases());
+        $zero = array_fill_keys($keys, 0);
+
+        // Per order and cuisine: the weights the invoice is shared by. Per
+        // cuisine and dish: what was sold, so the cuisine's figure can be
+        // read dish by dish (it took the place of Best-Selling Items).
+        $weights = [];
+        $dishes = array_fill_keys($keys, []);
+        foreach ($invoices->pluck('order_id')->chunk(500) as $orderIds) {
+            DB::table('order_items')
+                ->leftJoin('order_items as parent_items', 'parent_items.id', '=', 'order_items.parent_order_item_id')
+                ->leftJoin('menu_items', 'menu_items.id', '=', DB::raw('COALESCE(parent_items.menu_item_id, order_items.menu_item_id)'))
+                ->leftJoin('menu_categories', 'menu_categories.id', '=', 'menu_items.menu_category_id')
+                ->leftJoinSub($cancelled, 'cancelled', 'cancelled.order_item_id', '=', 'order_items.id')
+                ->whereIn('order_items.order_id', $orderIds->all())
+                ->groupBy('order_items.order_id', 'dish_cuisine', 'order_items.item_name', 'order_items.line_type')
+                ->select(
+                    'order_items.order_id',
+                    'order_items.item_name',
+                    'order_items.line_type',
+                    // The dish's own cuisine first (Japchae under NOODLES), else its category's.
+                    DB::raw("COALESCE(menu_items.cuisine, menu_categories.cuisine, '".Cuisine::Other->value."') as dish_cuisine"),
+                    DB::raw("SUM(CASE WHEN {$lineTotal} > 0 THEN {$lineTotal} ELSE 0 END) as amount"),
+                    DB::raw("SUM(CASE WHEN {$lineQty} > 0 THEN {$lineQty} ELSE 0 END) as qty"),
+                    DB::raw("SUM(CASE WHEN {$lineTotal} > 0 AND {$lineGrams} > 0 THEN {$lineGrams} ELSE 0 END) as grams"),
+                )
+                ->get()
+                ->each(function ($row) use (&$weights, &$dishes, $zero) {
+                    $cuisine = array_key_exists($row->dish_cuisine, $zero) ? $row->dish_cuisine : Cuisine::Other->value;
+                    $cents = (int) round((float) $row->amount * 100);
+                    $weights[$row->order_id][$cuisine] = ($weights[$row->order_id][$cuisine] ?? 0) + $cents;
+
+                    if ($cents <= 0) {
+                        return; // cancelled in full: nothing was sold
+                    }
+                    $dish = $row->item_name.'|'.$row->line_type;
+                    $dishes[$cuisine][$dish] ??= ['name' => $row->item_name, 'weighed' => $row->line_type === 'weighed', 'qty' => 0, 'grams' => 0, 'cents' => 0];
+                    $dishes[$cuisine][$dish]['qty'] += (int) $row->qty;
+                    $dishes[$cuisine][$dish]['grams'] += (int) $row->grams;
+                    $dishes[$cuisine][$dish]['cents'] += $cents;
+                });
+        }
+        $itemCents = $zero;
+        $netCents = $zero;
+        $daily = [];
+
+        foreach ($invoices as $invoice) {
+            $due = (int) round((float) $invoice->due * 100);
+            $orderWeights = array_intersect_key($weights[$invoice->order_id] ?? [], $zero);
+
+            $daily[$invoice->sale_date] ??= $zero;
+            foreach ($this->shareByWeight($due, $orderWeights) as $key => $cents) {
+                $netCents[$key] += $cents;
+                $daily[$invoice->sale_date][$key] += $cents;
+            }
+            foreach ($orderWeights as $key => $cents) {
+                $itemCents[$key] += $cents;
+            }
+        }
+
+        $netTotal = array_sum($netCents);
+        ksort($daily);
+
+        return [
+            'rows' => array_map(fn (Cuisine $cuisine) => [
+                'key' => $cuisine->value,
+                'label' => $cuisine->label(),
+                'item_sales' => $itemCents[$cuisine->value] / 100,
+                'net' => $netCents[$cuisine->value] / 100,
+                'percent' => $netTotal > 0 ? round($netCents[$cuisine->value] / $netTotal * 100, 1) : 0.0,
+                // Most sold first (by item sales), each with its share of
+                // the cuisine's item sales.
+                'dishes' => collect($dishes[$cuisine->value])
+                    ->sortByDesc('cents')
+                    ->map(fn (array $dish) => [
+                        'name' => $dish['name'],
+                        'weighed' => $dish['weighed'],
+                        'qty' => $dish['qty'],
+                        'kg' => $dish['grams'] / 1000,
+                        'item_sales' => $dish['cents'] / 100,
+                        'percent' => $itemCents[$cuisine->value] > 0 ? round($dish['cents'] / $itemCents[$cuisine->value] * 100, 1) : 0.0,
+                    ])->values()->all(),
+            ], Cuisine::cases()),
+            'item_sales' => array_sum($itemCents) / 100,
+            'net' => $netTotal / 100,
+            'daily' => collect($daily)->map(fn (array $cents, string $date) => [
+                'date' => $date,
+                ...array_map(fn (int $value) => $value / 100, $cents),
+                'total' => array_sum($cents) / 100,
+            ])->values()->all(),
+        ];
+    }
+
+    /**
+     * $cents shared across the weights' keys in proportion, in whole
+     * centavos that add back up to $cents exactly (the leftover centavos go
+     * to the largest remainders). No weights — an order with nothing left on
+     * it — is all Others.
+     *
+     * @param  array<string, int>  $weights
+     * @return array<string, int>
+     */
+    protected function shareByWeight(int $cents, array $weights): array
+    {
+        $weights = array_filter($weights, fn (int $weight) => $weight > 0);
+        $totalWeight = array_sum($weights);
+
+        if ($totalWeight === 0) {
+            return [Cuisine::Other->value => $cents];
+        }
+
+        $shares = [];
+        $remainders = [];
+        foreach ($weights as $key => $weight) {
+            $exact = $cents * $weight / $totalWeight;
+            $shares[$key] = (int) floor($exact);
+            $remainders[$key] = $exact - $shares[$key];
+        }
+
+        arsort($remainders);
+        $left = $cents - array_sum($shares);
+        foreach (array_keys($remainders) as $key) {
+            if ($left <= 0) {
+                break;
+            }
+            $shares[$key]++;
+            $left--;
+        }
+
+        return $shares;
     }
 
     /**
@@ -499,7 +809,42 @@ class ReportController extends Controller
     }
 
     /**
-     * The Massage department's money, in the same shape as an outlet section
+     * One POS's money (Massage, Minibar), in the same shape as an outlet
+     * section: every order taken in that POS, breakfast orders left to the
+     * Breakfast section like everywhere else.
+     *
+     * @return array<string, mixed>
+     */
+    protected function buildDepartmentSection(Department $department, Carbon $start, Carbon $end, \Closure $breakfastMatch): array
+    {
+        $scope = fn ($query) => $query->where('orders.department', $department->value)->whereNot($breakfastMatch);
+        $methods = $this->buildPaymentMethodTotals($start, $end, $scope);
+        $roomCharges = $this->buildRoomCharges($start, $end, $scope);
+        $spotCharges = self::spotChargeSummary($this->buildSpotChargeRows($start, $end, $scope));
+
+        return [
+            'key' => $department->value,
+            'label' => $department->label(),
+            'description' => __('Orders taken in the :department POS, counted separately from the restaurant.', ['department' => $department->label()]),
+            'spaceIds' => [],
+            'accountMatch' => null,
+            'paymentMethods' => $methods['rows'],
+            'paymentMethodsTotal' => $methods['total'],
+            'paymentMethodsCount' => $methods['count'],
+            'roomCharges' => $roomCharges['rows'],
+            'roomChargesByRoom' => $roomCharges['byRoom'],
+            'legacyRoomCharges' => $roomCharges['legacyRoomCharges'],
+            'legacyRoomChargesTotal' => $roomCharges['legacyRoomChargesTotal'],
+            'roomChargesTotal' => $roomCharges['total'],
+            'roomChargesCount' => $roomCharges['count'],
+            'spotCharges' => $spotCharges,
+            'grandTotal' => $methods['total'] + $roomCharges['total'] + $spotCharges['total'],
+        ];
+    }
+
+    /**
+     * The old Massage orders, from before Massage had its own POS (their own
+     * massage_orders / massage_payments tables), in the same shape as an outlet section
      * (method lines with every method at ₱0 too, room charges on their own,
      * grand total), so the page and the PDF show it the same way.
      *
@@ -545,8 +890,7 @@ class ReportController extends Controller
         return [
             'key' => 'massage',
             'label' => __('Massage'),
-            'description' => __('Massage orders, counted separately from the restaurant.'),
-            'orderRoute' => 'massage.orders.show',
+            'description' => __('Massage orders, counted by when they were paid.'),
             'spaceIds' => [],
             'accountMatch' => null,
             'paymentMethods' => $methods,
@@ -594,6 +938,7 @@ class ReportController extends Controller
     {
         $rows = DB::table('order_payments')
             ->join('orders', 'orders.id', '=', 'order_payments.order_id')
+            ->whereIn('orders.department', $this->departmentValues())
             ->where('order_payments.status', OrderPaymentStatus::Recorded->value)
             ->whereNotIn('order_payments.payment_method', self::chargeMethodValues())
             ->whereNull('orders.merged_into_order_id')
@@ -639,6 +984,7 @@ class ReportController extends Controller
         // total tallies with the terminal) but not sales.
         $surcharge = DB::table('order_payments')
             ->join('orders', 'orders.id', '=', 'order_payments.order_id')
+            ->whereIn('orders.department', $this->departmentValues())
             ->where('order_payments.status', OrderPaymentStatus::Recorded->value)
             ->whereNull('orders.merged_into_order_id')
             ->where($scope)
@@ -691,6 +1037,7 @@ class ReportController extends Controller
         $rows = OrderPayment::with(['order.area', 'order.space', 'order.spaceCategory', 'receivedBy'])
             ->select('order_payments.*')
             ->join('orders', 'orders.id', '=', 'order_payments.order_id')
+            ->whereIn('orders.department', $this->departmentValues())
             ->where('order_payments.payment_method', PaymentMethod::RoomCharge->value)
             ->where('order_payments.status', OrderPaymentStatus::Recorded->value)
             ->whereBetween('order_payments.received_at', [$start, $end])
@@ -739,7 +1086,7 @@ class ReportController extends Controller
      */
     protected function buildAllRoomCharges(\Illuminate\Support\Collection $mainRows, \Illuminate\Support\Collection $sections): array
     {
-        $outlets = collect([['label' => __('Main tables (IHAWAN)'), 'rows' => $mainRows]])
+        $outlets = collect($this->mainOutlet($mainRows))
             ->concat($sections->map(fn (array $section) => ['label' => $section['label'], 'rows' => $section['roomCharges']]));
 
         $rows = $outlets->flatMap(fn (array $outlet) => $outlet['rows'])->values();
@@ -773,6 +1120,7 @@ class ReportController extends Controller
 
         $rows = DB::table('order_payments')
             ->join('orders', 'orders.id', '=', 'order_payments.order_id')
+            ->whereIn('orders.department', $this->departmentValues())
             ->leftJoin('areas', 'areas.id', '=', 'orders.area_id')
             ->where('order_payments.status', OrderPaymentStatus::Recorded->value)
             ->whereNull('orders.merged_into_order_id')
@@ -848,6 +1196,7 @@ class ReportController extends Controller
         return OrderPayment::with(['order.area', 'order.space', 'order.spaceCategory', 'receivedBy'])
             ->select('order_payments.*')
             ->join('orders', 'orders.id', '=', 'order_payments.order_id')
+            ->whereIn('orders.department', $this->departmentValues())
             ->whereIn('order_payments.payment_method', array_map(fn (PaymentMethod $method) => $method->value, PaymentMethod::spotMethods()))
             ->where('order_payments.status', OrderPaymentStatus::Recorded->value)
             ->whereBetween('order_payments.received_at', [$start, $end])
@@ -919,7 +1268,7 @@ class ReportController extends Controller
      */
     protected function buildAllSpotCharges(\Illuminate\Support\Collection $mainRows, \Illuminate\Support\Collection $sections): array
     {
-        $outlets = collect([['label' => __('Main tables (IHAWAN)'), 'rows' => $mainRows]])
+        $outlets = collect($this->mainOutlet($mainRows))
             ->concat($sections->map(fn (array $section) => ['label' => $section['label'], 'rows' => $section['spotCharges']['rows']]));
 
         return collect(PaymentMethod::spotMethods())->mapWithKeys(function (PaymentMethod $method) use ($outlets) {
@@ -1022,6 +1371,7 @@ class ReportController extends Controller
     protected function buildTaxSummary(Carbon $start, Carbon $end): array
     {
         $activeSnapshots = OrderInvoiceSnapshot::where('status', InvoiceSnapshotStatus::Active)
+            ->whereIn('order_id', $this->reportOrderIds())
             ->whereBetween('computed_at', [$start, $end]);
 
         $byRule = $this->discountLineTotals($start, $end);
@@ -1034,6 +1384,9 @@ class ReportController extends Controller
             'netAmountCollected' => (clone $activeSnapshots)->sum('total_amount_due'),
             'vatableSales' => (clone $activeSnapshots)->sum('vatable_sales'),
             'vatExemptSales' => (clone $activeSnapshots)->sum('vat_exempt_sales'),
+            // The VAT that came off Senior / PWD / Diplomat food — its own line,
+            // never part of Total Discounts (same figure as the receipts).
+            'vatExemptionAmount' => (float) (clone $activeSnapshots)->sum('vat_exemption_amount'),
             'zeroRatedSales' => (clone $activeSnapshots)->sum('zero_rated_sales'),
             'vatAmount' => (clone $activeSnapshots)->sum('vat_amount'),
             // One bucket per kind of discount the resort actually gives, and
@@ -1055,7 +1408,26 @@ class ReportController extends Controller
             'totalDiscounts' => (float) $byRule->sum('total_amount'),
             'discountsByRule' => $byRule->values(),
             'serviceCharges' => (clone $activeSnapshots)->sum('service_charge_amount'),
+            // Event pricing: bills quoted VAT-exclusive, VAT added on top — its
+            // own line, apart from the foreign card surcharge. It is VAT, so it
+            // is already inside VAT and Net Collected above.
+            'eventVatAmount' => (float) (clone $activeSnapshots)->where('event_vat', true)->sum('event_vat_amount'),
+            'eventVatInvoices' => (clone $activeSnapshots)->where('event_vat', true)
+                ->with('order.area')
+                ->orderBy('computed_at')
+                ->get()
+                ->map(fn (OrderInvoiceSnapshot $snapshot) => (object) [
+                    'order_number' => $snapshot->order?->orderNumber() ?? '—',
+                    'invoice_number' => $snapshot->invoice_number,
+                    'area_name' => $snapshot->order?->area?->name ?? __('Takeout (no table)'),
+                    'buyer_name' => $snapshot->buyer_name,
+                    'paid_at' => $snapshot->computed_at,
+                    'bill' => round((float) $snapshot->total_amount_due - (float) $snapshot->event_vat_amount, 2),
+                    'vat_added' => (float) $snapshot->event_vat_amount,
+                    'total' => (float) $snapshot->total_amount_due,
+                ]),
             'voidedInvoices' => OrderInvoiceSnapshot::where('status', InvoiceSnapshotStatus::Voided)
+                ->whereIn('order_id', $this->reportOrderIds())
                 ->whereBetween('computed_at', [$start, $end])
                 ->count(),
         ];
@@ -1079,6 +1451,7 @@ class ReportController extends Controller
         $rows = DB::table('order_invoice_discounts')
             ->join('order_invoice_snapshots', 'order_invoice_snapshots.id', '=', 'order_invoice_discounts.order_invoice_snapshot_id')
             ->where('order_invoice_snapshots.status', InvoiceSnapshotStatus::Active->value)
+            ->whereIn('order_invoice_snapshots.order_id', $this->reportOrderIds())
             ->whereBetween('order_invoice_snapshots.computed_at', [$start, $end])
             ->select(
                 'order_invoice_discounts.rule_name',
@@ -1098,6 +1471,7 @@ class ReportController extends Controller
 
         $legacy = DB::table('order_invoice_snapshots')
             ->where('status', InvoiceSnapshotStatus::Active->value)
+            ->whereIn('order_id', $this->reportOrderIds())
             ->whereBetween('computed_at', [$start, $end])
             ->whereNotNull('discount_type')
             ->whereNotExists(fn ($query) => $query
@@ -1149,6 +1523,7 @@ class ReportController extends Controller
     protected function buildWeighedItemsSummary(Carbon $start, Carbon $end)
     {
         return WeighedLineQuery::base()
+            ->whereIn('orders.department', $this->departmentValues())
             ->where('orders.payment_status', PaymentStatus::Paid->value)
             ->whereBetween('orders.created_at', [$start, $end])
             ->whereNull('w.voided_at')
@@ -1209,7 +1584,7 @@ class ReportController extends Controller
      * @param  array<string, float|int>  $current
      * @return array<string, array{percent: ?float, label: string}>|null
      */
-    protected function buildComparison(?Carbon $selectedDate, ?Carbon $selectedMonth, string $range, array $current): ?array
+    protected function buildComparison(?Carbon $selectedDate, ?Carbon $selectedMonth, string $range, array $current, bool $massage = false): ?array
     {
         [$prevStart, $prevEnd, $label] = match (true) {
             (bool) $selectedDate => [
@@ -1230,6 +1605,10 @@ class ReportController extends Controller
 
         if (! $prevStart) {
             return null;
+        }
+
+        if ($massage) {
+            return $this->comparisonAgainst($current, $this->massageMetrics($prevStart, $prevEnd), $label);
         }
 
         $prevPaidOrders = self::countableOrders()
@@ -1254,6 +1633,16 @@ class ReportController extends Controller
                 ->count(),
         ];
 
+        return $this->comparisonAgainst($current, $previous, $label);
+    }
+
+    /**
+     * @param  array<string, float|int>  $current
+     * @param  array<string, float|int>  $previous
+     * @return array<string, array{percent: ?float, label: string}>
+     */
+    protected function comparisonAgainst(array $current, array $previous, string $label): array
+    {
         $comparison = [];
         foreach ($current as $key => $value) {
             $comparison[$key] = [
@@ -1263,6 +1652,30 @@ class ReportController extends Controller
         }
 
         return $comparison;
+    }
+
+    /**
+     * The summary cards for Massage, from its own orders (massage_orders):
+     * paid ones opened in the period, their total and average, and the
+     * still-unpaid and cancelled ones — the same populations as the
+     * ordering system's cards.
+     *
+     * @return array{totalRevenue: float, paidOrderCount: int, averageOrderValue: float, openOrderCount: int, cancelledOrders: int}
+     */
+    protected function massageMetrics(Carbon $start, Carbon $end): array
+    {
+        $inPeriod = fn () => MassageOrder::whereBetween('created_at', [$start, $end]);
+        $paid = $inPeriod()->where('status', MassageOrderStatus::Paid);
+        $revenue = (float) (clone $paid)->sum('total_amount');
+        $count = (clone $paid)->count();
+
+        return [
+            'totalRevenue' => $revenue,
+            'paidOrderCount' => $count,
+            'averageOrderValue' => $count > 0 ? $revenue / $count : 0.0,
+            'openOrderCount' => $inPeriod()->where('status', MassageOrderStatus::Pending)->count(),
+            'cancelledOrders' => $inPeriod()->where('status', MassageOrderStatus::Cancelled)->count(),
+        ];
     }
 
     /**

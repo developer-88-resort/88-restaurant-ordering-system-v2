@@ -1,10 +1,10 @@
 <?php
 
-use App\Http\Controllers\Massage\DashboardController as MassageDashboardController;
 use App\Http\Controllers\StatusController;
+use App\Http\Controllers\AreaController;
+use App\Http\Controllers\Massage\DashboardController as MassageDashboardController;
 use App\Http\Controllers\Massage\OrderController as MassageOrderController;
 use App\Http\Controllers\Massage\ServiceController as MassageServiceController;
-use App\Http\Controllers\AreaController;
 use App\Http\Controllers\ChatController;
 use App\Http\Controllers\CustomerOrderController;
 use App\Http\Controllers\CustomerPromotionController;
@@ -16,6 +16,7 @@ use App\Http\Controllers\LocaleController;
 use App\Http\Controllers\MenuCategoryController;
 use App\Http\Controllers\MenuItemController;
 use App\Http\Controllers\OrderController;
+use App\Http\Controllers\PosDepartmentController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\SlipDiscountController;
 use App\Http\Controllers\SpaceCategoryController;
@@ -57,7 +58,7 @@ Route::middleware('auth')->group(function () {
 // Dashboard is shared with Admin and Staff; Reports is shared with Admin
 // only. Everything else in the "superadmin" prefix below (Users, Settings,
 // Audit Logs, Welcome QR) stays Superadmin-only.
-Route::prefix('superadmin')->name('superadmin.')->middleware(['auth', 'role:superadmin,admin,staff', 'department:restaurant'])->group(function () {
+Route::prefix('superadmin')->name('superadmin.')->middleware(['auth', 'role:superadmin,admin,staff'])->group(function () {
     Route::get('/dashboard', [SuperadminDashboardController::class, 'index'])->name('dashboard');
 });
 
@@ -126,15 +127,19 @@ Route::prefix('superadmin')->name('superadmin.')->middleware(['auth', 'role:supe
 
 // Day-to-day operational actions — open to Staff too. Structural/destructive
 // management (creating, editing, deleting menu items, categories, spaces,
-// areas) stays in the admin-only group below. Restaurant department only.
-Route::middleware(['auth', 'role:superadmin,admin,staff', 'department:restaurant'])->group(function () {
+// areas) stays in the admin-only group below. Every POS uses these same
+// pages, each on its own data (App\Support\CurrentDepartment).
+Route::middleware(['auth', 'role:superadmin,admin,staff'])->group(function () {
     Route::get('menu-items', [MenuItemController::class, 'index'])->name('menu-items.index');
     Route::patch('menu-items/{menuItem}/availability', [MenuItemController::class, 'setAvailability'])
         ->name('menu-items.set-availability');
 
-    Route::get('spaces', [SpaceController::class, 'index'])->name('spaces.index');
-    Route::patch('spaces/{space}/status', [SpaceController::class, 'updateStatus'])->name('spaces.update-status');
-    Route::patch('space-categories/{spaceCategory}/sessions/{spaceSession}/end', [SpaceCategoryController::class, 'endSession'])->name('space-categories.sessions.end');
+    // Not on the Massage POS for now (see 'spaces' in config/navigation.php).
+    // A Superadmin on the main domain sees every POS's spaces here
+    // (spaces.every-pos, App\Http\Middleware\SuperadminSeesEveryPosSpaces).
+    Route::get('spaces', [SpaceController::class, 'index'])->name('spaces.index')->middleware('not-department:massage,cosmetics')->middleware('spaces.every-pos');
+    Route::patch('spaces/{space}/status', [SpaceController::class, 'updateStatus'])->name('spaces.update-status')->middleware('spaces.every-pos');
+    Route::patch('space-categories/{spaceCategory}/sessions/{spaceSession}/end', [SpaceCategoryController::class, 'endSession'])->name('space-categories.sessions.end')->middleware('spaces.every-pos');
 
     Route::resource('orders', OrderController::class)->only(['index', 'create', 'store', 'show']);
     Route::patch('orders/{order}/status', [OrderController::class, 'updateStatus'])->name('orders.update-status');
@@ -151,6 +156,9 @@ Route::middleware(['auth', 'role:superadmin,admin,staff', 'department:restaurant
     Route::patch('orders/{order}/void-payment', [OrderController::class, 'voidPayment'])->name('orders.void-payment');
     // A discount forgotten at checkout, added to a bill already paid.
     Route::post('orders/{order}/late-discount', [OrderController::class, 'applyLateDiscount'])->name('orders.late-discount');
+    // Split bill: one slip paid as 2–5 bills (App\Services\SplitBill).
+    Route::post('orders/{order}/split-bill', [\App\Http\Controllers\SplitBillController::class, 'store'])->name('orders.split-bill');
+    Route::delete('orders/{order}/split-bill', [\App\Http\Controllers\SplitBillController::class, 'destroy'])->name('orders.split-bill.undo');
     Route::get('orders/{order}/receipt', [OrderController::class, 'receipt'])->name('orders.receipt');
     Route::get('orders/{order}/receipt/pdf', [OrderController::class, 'receiptPdf'])->name('orders.receipt.pdf');
     Route::get('orders/{order}/print', [OrderController::class, 'printReceipt'])->name('orders.print');
@@ -159,20 +167,21 @@ Route::middleware(['auth', 'role:superadmin,admin,staff', 'department:restaurant
     // Watched by the Kitchen Display while a slip is on its way to the printer.
     Route::get('orders/{order}/kitchen-slip/print-status/{printerJob}', [OrderController::class, 'kitchenSlipPrintStatus'])->name('orders.kitchen-slip.print-status');
 
-    Route::get('/kitchen', [KitchenController::class, 'index'])->name('kitchen.index');
+    // Massage and Cosmetics have no Kitchen; Massage, Minibar and Cosmetics have no Quotations.
+    Route::get('/kitchen', [KitchenController::class, 'index'])->name('kitchen.index')->middleware('not-department:massage,cosmetics');
     // The kitchen can take a line (or part of one) off a slip; adding lines
     // stays an Order Management action.
-    Route::post('/kitchen/orders/{order}/items/{orderItem}/cancel', [KitchenController::class, 'cancelItem'])->name('kitchen.items.cancel');
+    Route::post('/kitchen/orders/{order}/items/{orderItem}/cancel', [KitchenController::class, 'cancelItem'])->name('kitchen.items.cancel')->middleware('not-department:massage,cosmetics');
     // Discounts shown on the printed slip only; checkout picks the receipt's own.
-    Route::put('/kitchen/orders/{order}/slip-discounts', [SlipDiscountController::class, 'update'])->name('kitchen.slip-discounts.update');
+    Route::put('/kitchen/orders/{order}/slip-discounts', [SlipDiscountController::class, 'update'])->name('kitchen.slip-discounts.update')->middleware('not-department:massage,cosmetics');
 
-    Route::get('quotations', [\App\Http\Controllers\QuotationController::class, 'index'])->name('quotations.index');
-    Route::get('quotations/create', [\App\Http\Controllers\QuotationController::class, 'create'])->name('quotations.create');
-    Route::post('quotations', [\App\Http\Controllers\QuotationController::class, 'store'])->name('quotations.store');
+    Route::get('quotations', [\App\Http\Controllers\QuotationController::class, 'index'])->name('quotations.index')->middleware('not-department:massage,minibar,cosmetics');
+    Route::get('quotations/create', [\App\Http\Controllers\QuotationController::class, 'create'])->name('quotations.create')->middleware('not-department:massage,minibar,cosmetics');
+    Route::post('quotations', [\App\Http\Controllers\QuotationController::class, 'store'])->name('quotations.store')->middleware('not-department:massage,minibar,cosmetics');
     // Ahead of the {quotation} wildcard below — otherwise "tables" would be
     // captured as a quotation route-key and 404.
-    Route::get('quotations/tables/{space}/receipts', [\App\Http\Controllers\QuotationController::class, 'tableReceipts'])->name('quotations.table-receipts');
-    Route::get('quotations/{quotation}', [\App\Http\Controllers\QuotationController::class, 'show'])->name('quotations.show');
+    Route::get('quotations/tables/{space}/receipts', [\App\Http\Controllers\QuotationController::class, 'tableReceipts'])->name('quotations.table-receipts')->middleware('not-department:massage,minibar,cosmetics');
+    Route::get('quotations/{quotation}', [\App\Http\Controllers\QuotationController::class, 'show'])->name('quotations.show')->middleware('not-department:massage,minibar,cosmetics');
     Route::get('evidence/{mediaEvidence}', [KitchenController::class, 'showEvidence'])->name('evidence.show');
 });
 
@@ -181,11 +190,17 @@ Route::middleware(['auth', 'role:superadmin,admin,staff'])->group(function () {
     Route::prefix('chat')->name('chat.')->group(function () {
         Route::get('/', [ChatController::class, 'index'])->name('index');
         Route::post('/start', [ChatController::class, 'start'])->name('start');
+        Route::post('/groups', [ChatController::class, 'storeGroup'])->name('groups.store');
+        Route::patch('/{conversation}/group', [ChatController::class, 'renameGroup'])->name('groups.rename');
+        Route::post('/{conversation}/members', [ChatController::class, 'addMembers'])->name('groups.members.store');
+        Route::delete('/{conversation}/members/{user}', [ChatController::class, 'removeMember'])->name('groups.members.destroy');
         Route::get('/{conversation}', [ChatController::class, 'show'])->name('show');
         Route::get('/{conversation}/messages', [ChatController::class, 'messages'])->name('messages');
         Route::post('/{conversation}/messages', [ChatController::class, 'sendMessage'])->name('messages.store');
         Route::post('/{conversation}/messages/{message}/react', [ChatController::class, 'react'])->name('messages.react');
         Route::patch('/{conversation}/messages/{message}', [ChatController::class, 'updateMessage'])->name('messages.update');
+        Route::delete('/{conversation}/messages/{message}', [ChatController::class, 'unsend'])->name('messages.unsend');
+        Route::post('/{conversation}/messages/{message}/pin', [ChatController::class, 'togglePin'])->name('messages.pin');
         Route::post('/{conversation}/read', [ChatController::class, 'markRead'])->name('read');
     });
 
@@ -201,12 +216,14 @@ Route::middleware(['auth', 'role:superadmin,admin,staff'])->group(function () {
 });
 
 /*
- * Massage — the Services department's own pages (its own services, orders
- * and payments; nothing shared with the restaurant's menu or Kitchen).
+ * Massage — the Massage POS's own pages, the same as before Massage had its
+ * own POS (its own services, orders and payments; nothing shared with the
+ * restaurant's menu or Kitchen). Only on the POS address, while working in
+ * Massage.
  * Adding, editing and archiving services, and voiding a payment, is for an
  * Admin or Superadmin.
  */
-Route::prefix('massage')->name('massage.')->middleware(['auth', 'role:superadmin,admin,staff', 'department:services'])->group(function () {
+Route::prefix('massage')->name('massage.')->middleware(['auth', 'role:superadmin,admin,staff', 'department:massage'])->group(function () {
     Route::get('/', [MassageDashboardController::class, 'index'])->name('dashboard');
 
     Route::get('orders', [MassageOrderController::class, 'index'])->name('orders.index');
@@ -229,6 +246,14 @@ Route::prefix('massage')->name('massage.')->middleware(['auth', 'role:superadmin
         Route::patch('services/{service}/restore', [MassageServiceController::class, 'restore'])->name('services.restore');
     });
 });
+
+/*
+ * The second POS (Massage & Minibar): a Superadmin picks which one they are
+ * working in. Its staff are always in their own.
+ */
+Route::post('/pos/department', [PosDepartmentController::class, 'update'])
+    ->middleware(['auth', 'role:superadmin'])
+    ->name('pos.department.update');
 
 /*
  * Weigh & Order — the counter scale station and the day's market rates.
@@ -287,7 +312,7 @@ Route::middleware(['auth', 'department:restaurant'])->prefix('weigh')->name('wei
     });
 });
 
-Route::middleware(['auth', 'role:superadmin,admin', 'department:restaurant'])->group(function () {
+Route::middleware(['auth', 'role:superadmin,admin'])->group(function () {
     Route::resource('menu-categories', MenuCategoryController::class)->except('show');
     Route::patch('menu-categories/{menuCategory}/toggle-status', [MenuCategoryController::class, 'toggleStatus'])
         ->name('menu-categories.toggle-status');
@@ -299,61 +324,67 @@ Route::middleware(['auth', 'role:superadmin,admin', 'department:restaurant'])->g
     Route::patch('menu-items/{menuItem}/restore', [MenuItemController::class, 'restore'])
         ->name('menu-items.restore')->withTrashed();
 
-    Route::get('spaces/create', [SpaceController::class, 'create'])->name('spaces.create');
-    Route::post('spaces', [SpaceController::class, 'store'])->name('spaces.store');
-    Route::post('spaces-bulk', [SpaceController::class, 'storeBulk'])->name('spaces.store-bulk');
-    Route::get('spaces/{space}/edit', [SpaceController::class, 'edit'])->name('spaces.edit');
-    Route::put('spaces/{space}', [SpaceController::class, 'update'])->name('spaces.update');
-    Route::delete('spaces/{space}', [SpaceController::class, 'destroy'])->name('spaces.destroy');
-    Route::get('spaces/{space}/qr-code', [SpaceController::class, 'qrCode'])->name('spaces.qr-code');
-    Route::get('spaces/{space}/print', [SpaceController::class, 'print'])->name('spaces.print');
+    Route::get('spaces/create', [SpaceController::class, 'create'])->name('spaces.create')->middleware('spaces.every-pos');
+    Route::post('spaces', [SpaceController::class, 'store'])->name('spaces.store')->middleware('spaces.every-pos');
+    Route::post('spaces-bulk', [SpaceController::class, 'storeBulk'])->name('spaces.store-bulk')->middleware('spaces.every-pos');
+    Route::get('spaces/{space}/edit', [SpaceController::class, 'edit'])->name('spaces.edit')->middleware('spaces.every-pos');
+    Route::put('spaces/{space}', [SpaceController::class, 'update'])->name('spaces.update')->middleware('spaces.every-pos');
+    Route::delete('spaces/{space}', [SpaceController::class, 'destroy'])->name('spaces.destroy')->middleware('spaces.every-pos');
+    Route::get('spaces/{space}/qr-code', [SpaceController::class, 'qrCode'])->name('spaces.qr-code')->middleware('spaces.every-pos');
+    Route::get('spaces/{space}/print', [SpaceController::class, 'print'])->name('spaces.print')->middleware('spaces.every-pos');
 
-    Route::resource('areas', AreaController::class)->except('show');
+    Route::resource('areas', AreaController::class)->except('show')->middleware('spaces.every-pos');
 
-    Route::get('space-categories/create/{area}', [SpaceCategoryController::class, 'create'])->name('space-categories.create');
-    Route::post('space-categories', [SpaceCategoryController::class, 'store'])->name('space-categories.store');
-    Route::get('space-categories/{spaceCategory}/edit', [SpaceCategoryController::class, 'edit'])->name('space-categories.edit');
-    Route::put('space-categories/{spaceCategory}', [SpaceCategoryController::class, 'update'])->name('space-categories.update');
-    Route::delete('space-categories/{spaceCategory}', [SpaceCategoryController::class, 'destroy'])->name('space-categories.destroy');
+    Route::get('space-categories/create/{area}', [SpaceCategoryController::class, 'create'])->name('space-categories.create')->middleware('spaces.every-pos');
+    Route::post('space-categories', [SpaceCategoryController::class, 'store'])->name('space-categories.store')->middleware('spaces.every-pos');
+    Route::get('space-categories/{spaceCategory}/edit', [SpaceCategoryController::class, 'edit'])->name('space-categories.edit')->middleware('spaces.every-pos');
+    Route::put('space-categories/{spaceCategory}', [SpaceCategoryController::class, 'update'])->name('space-categories.update')->middleware('spaces.every-pos');
+    Route::delete('space-categories/{spaceCategory}', [SpaceCategoryController::class, 'destroy'])->name('space-categories.destroy')->middleware('spaces.every-pos');
 });
 
 // Shareable child QR of a table's active dining session — lets several
 // guests at one table order independently under the same table session.
-Route::get('/table/{token}', [CustomerOrderController::class, 'join'])->name('customer.session.join');
-Route::get('/table/{token}/qr.svg', [CustomerOrderController::class, 'joinQr'])->name('customer.session.qr');
-Route::post('/table/{token}/identify', [CustomerOrderController::class, 'identifyForSession'])
-    ->middleware('throttle:20,1')
-    ->name('customer.session.identify');
+Route::middleware('customer.department:session')->group(function () {
+    Route::get('/table/{token}', [CustomerOrderController::class, 'join'])->name('customer.session.join');
+    Route::get('/table/{token}/qr.svg', [CustomerOrderController::class, 'joinQr'])->name('customer.session.qr');
+    Route::post('/table/{token}/identify', [CustomerOrderController::class, 'identifyForSession'])
+        ->middleware('throttle:20,1')
+        ->name('customer.session.identify');
+});
 
-Route::get('/order/status/{token}', [CustomerOrderController::class, 'status'])->name('customer.orders.status');
-Route::get('/order/receipt/{token}', [CustomerOrderController::class, 'receipt'])->name('customer.orders.receipt');
+Route::get('/order/status/{token}', [CustomerOrderController::class, 'status'])->name('customer.orders.status')->middleware('customer.department:order');
+Route::get('/order/receipt/{token}', [CustomerOrderController::class, 'receipt'])->name('customer.orders.receipt')->middleware('customer.department:order');
 Route::post('/customer/promotions/{promotion}/view', [CustomerPromotionController::class, 'view'])
     ->middleware('throttle:60,1')
     ->name('customer.promotions.view');
 Route::get('/customer/promotions/{promotion}/click', [CustomerPromotionController::class, 'click'])
     ->middleware('throttle:30,1')
     ->name('customer.promotions.click');
-Route::get('/order/{space:qr_token}', [CustomerOrderController::class, 'show'])->name('customer.spaces.show');
-Route::post('/order/{space:qr_token}', [CustomerOrderController::class, 'store'])
-    ->middleware('throttle:20,1')
-    ->name('customer.orders.store');
-Route::post('/order/{space:qr_token}/identify', [CustomerOrderController::class, 'identifyForSpace'])
-    ->middleware('throttle:20,1')
-    ->name('customer.spaces.identify');
+Route::middleware('customer.department:space')->group(function () {
+    Route::get('/order/{space:qr_token}', [CustomerOrderController::class, 'show'])->name('customer.spaces.show');
+    Route::post('/order/{space:qr_token}', [CustomerOrderController::class, 'store'])
+        ->middleware('throttle:20,1')
+        ->name('customer.orders.store');
+    Route::post('/order/{space:qr_token}/identify', [CustomerOrderController::class, 'identifyForSpace'])
+        ->middleware('throttle:20,1')
+        ->name('customer.spaces.identify');
+});
 
 // The general "lobby QR" welcome flow — see CustomerWelcomeController's
 // class doc comment for how this differs from the per-table QR flow above.
-Route::get('/welcome', [CustomerWelcomeController::class, 'show'])->name('customer.welcome.show');
-Route::get('/welcome/seats', [CustomerWelcomeController::class, 'seats'])->name('customer.welcome.seats');
-Route::get('/welcome/takeout', [CustomerWelcomeController::class, 'takeoutMenu'])->name('customer.welcome.takeout');
-Route::post('/welcome/takeout', [CustomerWelcomeController::class, 'storeTakeout'])
-    ->middleware('throttle:20,1')
-    ->name('customer.welcome.takeout.store');
-Route::get('/welcome/menu', [CustomerWelcomeController::class, 'menu'])->name('customer.welcome.menu');
-Route::get('/welcome/call-staff', [CustomerWelcomeController::class, 'callStaffForm'])->name('customer.welcome.call-staff.form');
-Route::post('/welcome/call-staff', [CustomerWelcomeController::class, 'callStaff'])
-    ->middleware('throttle:10,1')
-    ->name('customer.welcome.call-staff.send');
+Route::middleware('customer.department:restaurant')->group(function () {
+    Route::get('/welcome', [CustomerWelcomeController::class, 'show'])->name('customer.welcome.show');
+    Route::get('/welcome/seats', [CustomerWelcomeController::class, 'seats'])->name('customer.welcome.seats');
+    Route::get('/welcome/takeout', [CustomerWelcomeController::class, 'takeoutMenu'])->name('customer.welcome.takeout');
+    Route::post('/welcome/takeout', [CustomerWelcomeController::class, 'storeTakeout'])
+        ->middleware('throttle:20,1')
+        ->name('customer.welcome.takeout.store');
+    Route::get('/welcome/menu', [CustomerWelcomeController::class, 'menu'])->name('customer.welcome.menu');
+    Route::get('/welcome/call-staff', [CustomerWelcomeController::class, 'callStaffForm'])->name('customer.welcome.call-staff.form');
+    Route::post('/welcome/call-staff', [CustomerWelcomeController::class, 'callStaff'])
+        ->middleware('throttle:10,1')
+        ->name('customer.welcome.call-staff.send');
+});
 
 // The browser tab badge — "(3) Order Management" and a dot on the favicon
 // (resources/js/lib/tab-notifier.js).

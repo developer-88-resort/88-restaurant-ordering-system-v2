@@ -154,7 +154,8 @@ class AssistantController extends Controller
         $user = $request->user();
         $who = $user->role === UserRole::Superadmin
             ? 'a Superadmin (sees everything).'
-            : 'an Admin of the '.($user->worksIn(Department::Restaurant) ? 'Restaurant' : 'Massage (Services)').' department. Only use your tools; for anything they have no tool or page for (accounts, Audit Logs, Settings, Maintenance Mode, Rooms, the other department) say a Superadmin handles it.';
+            : 'an Admin of the '.$user->homeDepartment()->label().' POS. Only use your tools; for anything they have no tool or page for (accounts, Audit Logs, Settings, Maintenance Mode, Rooms, another POS) say a Superadmin handles it.';
+        $who .= ' Orders, menu, tables and the kitchen you can look up are the '.\App\Support\CurrentDepartment::orRestaurant()->label().' POS\'s (Restaurant on the main system; Massage, Minibar and Cosmetics have their own POS on a separate address). Sales figures cover every POS.';
 
         return implode("\n", [
             'You are Mochi, the assistant inside the 88 Hot Spring Resort ordering system (Philippines), talking to '.$user->name.', '.$who,
@@ -170,8 +171,8 @@ class AssistantController extends Controller
             '- Weigh & Order, Daily Market Prices, Weighted Items, Cooking Styles: per-kilo seafood/meat items priced daily.',
             '- Kitchen: the kitchen display of slips by stage. Quotations: advance orders that convert into orders. Spaces: areas and tables, their QR codes and status.',
             '- Menu Management: items (variants, add-ons, photos, availability, archive), categories. Reports: sales by day/week/month, payment methods, room and locker/kubo charges, outlets (Korean resto, minibar, Massage) separately, PDF download. Promotions & Banners: the customer menu banners.',
-            '- Massage: its own Overview, Massage Orders (room number, services, payment) and Massage Services (variants, add-ons).',
-            '- User Management: accounts, roles (Superadmin, Admin, Staff), departments (Restaurant or Services/Massage), PIN sign-in. Audit Logs: who did what. Settings: resort and receipt details, VAT/service charge, Maintenance Mode. Rooms: rooms a room charge can go on.',
+            '- Massage, Minibar and Cosmetics POS: a second POS on its own address with the same pages (Overview, Order Management, New Order, Kitchen, Quotations, Spaces, Menu Management), each with its own menu, tables and orders. A Massage account works only in Massage, a Minibar account only in Minibar, a Cosmetics account only in Cosmetics; a Superadmin switches between them on the top bar.',
+            '- User Management: accounts, roles (Superadmin, Admin, Staff), departments (Restaurant, Massage, Minibar or Cosmetics), PIN sign-in. Audit Logs: who did what. Settings: resort and receipt details, VAT/service charge, Maintenance Mode. Rooms: rooms a room charge can go on.',
         ]);
     }
 }

@@ -12,9 +12,9 @@ use Illuminate\Support\Collection;
  * status.claude.com: the open maintenance incident with its timeline, and a
  * row of 90 daily bars per part of the system with its uptime %.
  *
- * There is no uptime monitor: a day is down only for the time Maintenance
- * Mode was on for that part, so every bar is green until the first
- * maintenance, and the % counts that time as downtime.
+ * A day is down for the time Maintenance Mode was on for that part, and
+ * Kitchen Printing also for the time its printer bridge was offline
+ * (App\Support\PrinterBridgeStatus); the % counts that time as downtime.
  */
 class StatusPage
 {
@@ -31,6 +31,11 @@ class StatusPage
             ->where(fn ($query) => $query->whereNull('resolved_at')->orWhere('resolved_at', '>=', $from))
             ->orderByDesc('started_at')
             ->get();
+
+        // The kitchen printer bridge, if it is down right now (PrinterBridgeStatus).
+        if ($bridge = PrinterBridgeStatus::liveIncident()) {
+            $incidents->prepend($bridge);
+        }
 
         return [
             'activeIncidents' => $incidents->filter(fn (StatusIncident $incident) => $incident->resolved_at === null)->values(),

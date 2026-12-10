@@ -1,9 +1,10 @@
 import StatCard from '@/Components/StatCard';
+import { departmentChannel } from '@/lib/department-channel';
 import SalesChart from '@/Components/SalesChart';
 import AuthenticatedLayout from '@/Layouts/AuthenticatedLayout';
 import { useTranslation } from '@/lib/i18n';
 import { turboCleanup } from '@/lib/turbo-cleanup';
-import { Head, router } from '@inertiajs/react';
+import { Head, router, usePage } from '@inertiajs/react';
 import { useEffect, useRef, useState } from 'react';
 import { Cell, Pie, PieChart, ResponsiveContainer, Sector, Tooltip } from 'recharts';
 
@@ -163,6 +164,8 @@ export default function Dashboard({
     auth,
 }) {
     const t = useTranslation();
+    // Cosmetics: a shop, so no kitchen or spaces to speak of.
+    const cosmetics = usePage().props.department?.value === 'cosmetics';
 
     const animatedSales = useCountUp(todaysSales);
     const animatedActive = useCountUp(activeOrders);
@@ -176,11 +179,11 @@ export default function Dashboard({
         // A lightweight "ping" event — the actual numbers are always
         // recomputed server-side via a partial reload, so the payload here
         // carries no data and there's no risk of the two ever drifting apart.
-        window.Echo.private('dashboard-stats').listen('.DashboardStatsChanged', () => {
+        window.Echo.private(departmentChannel('dashboard-stats')).listen('.DashboardStatsChanged', () => {
             router.reload({ only: LIVE_STAT_KEYS });
         });
 
-        const leave = () => window.Echo.leave('dashboard-stats');
+        const leave = () => window.Echo.leave(departmentChannel('dashboard-stats'));
 
         // See the same note in AuthenticatedLayout.jsx — Turbo Drive can
         // navigate away from this page without unmounting React.
@@ -196,7 +199,7 @@ export default function Dashboard({
             <section className="mb-8 flex flex-wrap items-center justify-between gap-5">
                 <div>
                     <h1 className="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">{t('Welcome back, :name').replace(':name', auth.user.name)}</h1>
-                    <p className="mt-2 text-sm text-slate-500">{t("Overview of today's restaurant operations.")}</p>
+                    <p className="mt-2 text-sm text-slate-500">{cosmetics ? t("Overview of today's cosmetics sales.") : t("Overview of today's restaurant operations.")}</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-3">
                     <span className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-xs font-medium text-slate-600">
@@ -208,7 +211,7 @@ export default function Dashboard({
 
             {/* Today's operations */}
             <SectionLabel>{t("Today's Operations")}</SectionLabel>
-            <div className="mb-7 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+            <div className={`mb-7 grid grid-cols-1 gap-4 sm:grid-cols-2 ${cosmetics ? 'lg:grid-cols-3' : 'lg:grid-cols-4'}`}>
                 <StatCard
                     icon={icons.sales}
                     label={t("Today's Sales")}
@@ -218,8 +221,8 @@ export default function Dashboard({
                     accent="green"
                 />
                 <StatCard icon={icons.active} label={t('Active Orders')} value={Math.round(animatedActive)} footnote={t('In progress right now')} accent="blue" />
-                <StatCard icon={icons.pending} label={t('Pending Orders')} value={Math.round(animatedPending)} footnote={t('Awaiting kitchen')} accent="amber" />
-                <StatCard
+                <StatCard icon={icons.pending} label={t('Pending Orders')} value={Math.round(animatedPending)} footnote={cosmetics ? t('Not yet completed') : t('Awaiting kitchen')} accent="amber" />
+                {!cosmetics && <StatCard
                     icon={icons.space}
                     label={t('Space Occupancy')}
                     value={
@@ -229,7 +232,7 @@ export default function Dashboard({
                     }
                     footnote={t('Spaces occupied')}
                     accent="purple"
-                />
+                />}
             </div>
 
             <SectionLabel>{t('Business Snapshot')}</SectionLabel>

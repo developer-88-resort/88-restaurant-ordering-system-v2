@@ -30,7 +30,9 @@ class ThermalPrinterBridge extends Command
     /** @var array<int, int> */
     private array $printedJobs = [];
 
-    protected $signature = 'printer:bridge {--once : Poll a single time and exit, instead of looping forever}';
+    protected $signature = 'printer:bridge
+        {--once : Poll a single time and exit, instead of looping forever}
+        {--printer=restaurant : Whose slips this printer takes: restaurant (the kitchen), or minibar / massage for a POS with its own printer}';
 
     protected $description = 'Poll the production server for queued kitchen-slip print jobs and print them on the local network thermal printer.';
 
@@ -48,7 +50,7 @@ class ThermalPrinterBridge extends Command
         $printer = ThermalPrinterService::fromConfig();
         $this->printedJobs = $this->loadPrintedJobs();
 
-        $this->info("Printer bridge started. Polling {$apiUrl} every 3s. Ctrl+C to stop.");
+        $this->info("Printer bridge started for the {$this->option('printer')} printer. Polling {$apiUrl} every 3s. Ctrl+C to stop.");
 
         do {
             $this->poll($apiUrl, $token, $printer);
@@ -63,7 +65,7 @@ class ThermalPrinterBridge extends Command
         try {
             $response = Http::withToken($token)
                 ->timeout(10)
-                ->get("{$apiUrl}/api/printer-jobs")
+                ->get("{$apiUrl}/api/printer-jobs", ['printer' => $this->option('printer')])
                 ->throw();
         } catch (Throwable $e) {
             $this->warn('Could not reach production server: '.$e->getMessage());

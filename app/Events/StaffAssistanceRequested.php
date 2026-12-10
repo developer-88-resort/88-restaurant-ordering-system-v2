@@ -2,6 +2,7 @@
 
 namespace App\Events;
 
+use App\Support\CurrentDepartment;
 use Illuminate\Broadcasting\Channel;
 use Illuminate\Broadcasting\InteractsWithSockets;
 use Illuminate\Broadcasting\PrivateChannel;
@@ -29,7 +30,8 @@ class StaffAssistanceRequested implements ShouldBroadcastNow
     public function broadcastOn(): array
     {
         return [
-            new PrivateChannel('staff-alerts'),
+            // The POS this happened in only ("staff-alerts.minibar").
+            new PrivateChannel(CurrentDepartment::orRestaurant()->channel('staff-alerts')),
         ];
     }
 

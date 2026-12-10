@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use App\Models\MenuItem;
 use App\Models\Order;
 use Illuminate\Foundation\Http\FormRequest;
@@ -21,7 +22,7 @@ class StoreQuotationRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'space_id' => ['required', Rule::exists('spaces', 'id')->whereNull('deleted_at')],
+            'space_id' => ['required', CurrentDepartment::exists('spaces')->whereNull('deleted_at')],
             // 'new' starts a fresh receipt; anything else is the id of the
             // exact open order this batch should join — chosen explicitly by
             // staff, never guessed. Re-validated as still-open at commit
@@ -45,7 +46,7 @@ class StoreQuotationRequest extends FormRequest
             'scheduled_for' => ['required', 'date'],
             'notes' => ['nullable', 'string', 'max:1000'],
             'items' => ['required', 'array', 'min:1'],
-            'items.*.menu_item_id' => ['required', Rule::exists('menu_items', 'id')->whereNull('deleted_at')],
+            'items.*.menu_item_id' => ['required', CurrentDepartment::exists('menu_items')->whereNull('deleted_at')],
             'items.*.menu_item_variant_id' => ['nullable', 'integer'],
             'items.*.quantity' => ['required', 'integer', 'min:1', 'max:999'],
             'items.*.notes' => ['nullable', 'string', 'max:255'],

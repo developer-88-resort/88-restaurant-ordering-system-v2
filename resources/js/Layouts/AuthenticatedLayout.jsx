@@ -1,6 +1,8 @@
 import Avatar from '@/Components/Avatar';
+import { departmentChannel } from '@/lib/department-channel';
 import LanguageSwitcher from '@/Components/LanguageSwitcher';
 import MaintenanceBanner from '@/Components/MaintenanceBanner';
+import PosBadge from '@/Components/PosBadge';
 import SidebarGroup from '@/Components/SidebarGroup';
 import SidebarLink from '@/Components/SidebarLink';
 import Toast from '@/Components/Toast';
@@ -234,8 +236,8 @@ export default function AuthenticatedLayout({ header, children }) {
             setTimeout(() => setStaffAlerts((current) => current.filter((a) => a.id !== id)), 8000);
         };
 
-        window.Echo.private('kitchen').listen('.KitchenUpdated', (e) => setPendingOrdersCount(e.pending_orders_count));
-        window.Echo.private('staff-alerts').listen('.StaffAssistanceRequested', (e) => pushStaffAlert(e.message));
+        window.Echo.private(departmentChannel('kitchen')).listen('.KitchenUpdated', (e) => setPendingOrdersCount(e.pending_orders_count));
+        window.Echo.private(departmentChannel('staff-alerts')).listen('.StaffAssistanceRequested', (e) => pushStaffAlert(e.message));
         // This layout owns the chat-inbox channel's join/leave lifecycle —
         // Chat/Index.jsx also listens on it while mounted, but only ever
         // adds/removes its own callback (never leave()s the channel), so it
@@ -249,8 +251,8 @@ export default function AuthenticatedLayout({ header, children }) {
 
         const leave = () => {
             clearInterval(heartbeat);
-            window.Echo.leave('kitchen');
-            window.Echo.leave('staff-alerts');
+            window.Echo.leave(departmentChannel('kitchen'));
+            window.Echo.leave(departmentChannel('staff-alerts'));
             window.Echo.leave(`chat-inbox.${user.id}`);
         };
 
@@ -295,6 +297,7 @@ export default function AuthenticatedLayout({ header, children }) {
                         <span className="hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold uppercase tracking-wide bg-[#F3E1DC] text-[#8A3330]">
                             {t(roleLabelKeys[user.role] ?? user.role)}
                         </span>
+                        <PosBadge />
                     </div>
 
                     {/* On a phone the buttons shrink to icons, so the logo keeps its room. */}

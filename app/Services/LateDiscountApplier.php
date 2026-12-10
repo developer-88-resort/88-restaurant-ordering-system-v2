@@ -106,6 +106,8 @@ class LateDiscountApplier
                 'buyer_name' => $snapshot->buyer_name,
                 'buyer_tin' => $snapshot->buyer_tin,
                 'buyer_address' => $snapshot->buyer_address,
+                // An event bill stays VAT-exclusive when corrected.
+                'event_vat' => (bool) $snapshot->event_vat,
             ], $actingUser, $settledAt);
 
             if (bccomp((string) $newSnapshot->total_amount_due, (string) $snapshot->total_amount_due, 2) > 0) {

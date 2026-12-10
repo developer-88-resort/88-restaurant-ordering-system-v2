@@ -154,6 +154,9 @@
             <div class="row small"><span class="label">{{ $invoice->discount_type->label() }} {{ __('Discount') }}</span><span class="value">-{{ number_format($invoice->discount_amount, 2) }}</span></div>
         @endif
 
+        @if ($invoice->event_vat)
+            <div class="row small"><span class="label">{{ __('Event — VAT-exclusive, VAT added') }}</span><span class="value">+{{ number_format($invoice->event_vat_amount, 2) }}</span></div>
+        @endif
         @if ($invoice->service_charge_enabled && $invoice->service_charge_amount > 0)
             <div class="row small"><span class="label">{{ __('Service Charge (:pct%)', ['pct' => number_format($invoice->service_charge_percent, 0)]) }}</span><span class="value">{{ number_format($invoice->service_charge_amount, 2) }}</span></div>
         @endif
@@ -222,6 +225,11 @@
             {{-- Split-payment breakdown: one block per payment entry. --}}
             @foreach ($paymentEntries as $payment)
                 <div class="row small"><span class="label">{{ __('Payment') }} — {{ $payment->displayLabel() }}</span><span class="value">{{ number_format($payment->amount, 2) }}</span></div>
+                @if ((float) $payment->surcharge_amount > 0)
+                    {{-- A foreign card: the surcharge on top, so the receipt matches the card slip. --}}
+                    <div class="row small"><span class="label">{{ __('Foreign card surcharge') }} ({{ rtrim(rtrim((string) $payment->surcharge_percent, '0'), '.') }}%)</span><span class="value">{{ number_format($payment->surcharge_amount, 2) }}</span></div>
+                    <div class="row small"><span class="label">{{ __('Total charged on card') }}</span><span class="value">{{ number_format((float) $payment->amount + (float) $payment->surcharge_amount, 2) }}</span></div>
+                @endif
                 @if ($payment->terminal_reference)
                     <div class="row small"><span class="label">{{ __('Terminal Reference') }}</span><span class="value">{{ $payment->terminal_reference }}</span></div>
                 @endif

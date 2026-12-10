@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Support\CurrentDepartment;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -26,6 +27,14 @@ class OrderNumberGenerator
     {
         $date = ($for ?? now())->clone()->timezone('Asia/Manila');
         $dateKey = $date->format('Y-m-d');
+        $department = CurrentDepartment::orRestaurant();
+
+        // Massage and Minibar count on their own ("MS-1016-001"), in the
+        // keyed sequences table; the restaurant keeps its daily table.
+        if ($department->isPos()) {
+            return sprintf('%s-%s-%03d', $department->orderNumberPrefix(), $date->format('md'),
+                InvoiceNumberGenerator::next('order:'.$department->value.':'.$dateKey));
+        }
 
         DB::table('order_number_sequences')->insertOrIgnore([
             'sequence_date' => $dateKey,

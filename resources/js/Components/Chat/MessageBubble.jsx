@@ -9,10 +9,21 @@ import { useTranslation } from '@/lib/i18n';
 import { motion } from 'framer-motion';
 import { useRef, useState } from 'react';
 
+const PinIcon = (props) => (
+    <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="currentColor" {...props}>
+        <path d="M16 3a1 1 0 0 1 .7 1.7L15 6.4v4.2l2.7 2.7a1 1 0 0 1-.7 1.7h-4v5.5a1 1 0 0 1-2 0V15H7a1 1 0 0 1-.7-1.7L9 10.6V6.4L7.3 4.7A1 1 0 0 1 8 3h8Z" />
+    </svg>
+);
+
 const formatTime = (iso) =>
     iso ? new Date(iso).toLocaleTimeString('en-PH', { hour: 'numeric', minute: '2-digit' }) : '';
 
-export default function MessageBubble({ message, isOwn, statusLabel, seenByUser, emojiBodies, onReact, onReply, onJumpTo, onEdit }) {
+// onOpenImage(messageId): the chat page opens the photo in its own viewer,
+// which can step to the conversation's other photos; without it the bubble
+// opens just this one.
+// In a group: senderName labels someone else's message (first of a run), and
+// seenByUsers are the members who've read up to this one.
+export default function MessageBubble({ message, isOwn, statusLabel, seenByUser, seenByUsers = [], senderName, emojiBodies, onReact, onReply, onJumpTo, onEdit, onOpenImage, onPin, onUnsend }) {
     const t = useTranslation();
     const pieces = message.body ? splitTextAndEmoji(message.body, emojiBodies) : [];
     const [showPicker, setShowPicker] = useState(false);
@@ -25,6 +36,7 @@ export default function MessageBubble({ message, isOwn, statusLabel, seenByUser,
     const triggerRef = useRef(null);
     const moreTriggerRef = useRef(null);
     const reactions = message.reactions ?? [];
+    const isUnsent = Boolean(message.unsent_at);
     const attachment = message.attachment ?? null;
     const isImageAttachment = attachment?.mime?.startsWith('image/');
     const attachmentExtension = attachment?.name?.split('.').pop()?.toUpperCase() ?? '';
@@ -57,7 +69,8 @@ export default function MessageBubble({ message, isOwn, statusLabel, seenByUser,
         <div id={`message-${message.id}`} className={`group flex items-end gap-2 transition-shadow ${isOwn ? 'flex-row-reverse' : ''}`}>
             {!isOwn && <Avatar user={message.sender} className="h-7 w-7 text-[10px] shrink-0" />}
             <div className={`flex flex-col ${isOwn ? 'items-end' : 'items-start'} max-w-[75%] sm:max-w-[60%]`}>
-                {message.reply_to && (
+                {senderName && <span className="mb-0.5 px-1 text-[11px] font-semibold text-slate-500">{senderName}</span>}
+                {message.reply_to && !isUnsent && (
                     <button
                         type="button"
                         onClick={() => onJumpTo(message.reply_to.id)}
@@ -69,9 +82,16 @@ export default function MessageBubble({ message, isOwn, statusLabel, seenByUser,
                             </svg>
                             {message.reply_to.sender_name}
                         </span>
-                        <span className="block truncate">{message.reply_to.body}</span>
+                        <span className={`block truncate ${message.reply_to.unsent ? 'italic' : ''}`}>
+                            {message.reply_to.unsent ? t('Message unsent') : message.reply_to.body}
+                        </span>
                     </button>
                 )}
+                {isUnsent ? (
+                    <div className="rounded-2xl border border-dashed border-slate-300 px-4 py-2 text-sm italic text-slate-400">
+                        {isOwn ? t('You unsent a message') : t('This message was unsent')}
+                    </div>
+                ) : (
                 <div className={`relative flex items-center gap-1 ${isOwn ? 'flex-row-reverse' : ''}`}>
                     <div
                         className={
@@ -83,7 +103,7 @@ export default function MessageBubble({ message, isOwn, statusLabel, seenByUser,
                         {attachment && (isImageAttachment ? (
                             <button
                                 type="button"
-                                onClick={() => setShowImage(true)}
+                                onClick={() => (onOpenImage ? onOpenImage(message.id) : setShowImage(true))}
                                 className={`block w-full cursor-zoom-in overflow-hidden rounded-lg ${message.body ? 'mb-1' : ''}`}
                             >
                                 <img src={attachment.url} alt={attachment.name} className="max-h-64 w-full object-cover" />
@@ -157,18 +177,17 @@ export default function MessageBubble({ message, isOwn, statusLabel, seenByUser,
                                     <path strokeLinecap="round" strokeLinejoin="round" d="M9.75 9.75c0-.621.504-1.125 1.125-1.125h.008c.621 0 1.125.504 1.125 1.125v.008c0 .621-.504 1.125-1.125 1.125h-.008a1.125 1.125 0 01-1.125-1.125V9.75zM13.5 9.75c0-.621.504-1.125 1.125-1.125h.008c.621 0 1.125.504 1.125 1.125v.008c0 .621-.504 1.125-1.125 1.125h-.008a1.125 1.125 0 01-1.125-1.125V9.75zM9 15.75c.856.646 1.9 1.031 3 1.031s2.144-.385 3-1.031M21 12c0 4.97-4.03 9-9 9s-9-4.03-9-9 4.03-9 9-9 9 4.03 9 9z" />
                                 </svg>
                             </button>
-                            {isOwn && (
-                                <button
-                                    ref={moreTriggerRef}
-                                    type="button"
-                                    onClick={openMenu}
-                                    className="shrink-0 rounded-full p-1 text-slate-500 opacity-0 transition-opacity hover:bg-[#F3E1DC]/70 group-hover:opacity-100"
-                                >
-                                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="h-4 w-4">
-                                        <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM12.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM18.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
-                                    </svg>
-                                </button>
-                            )}
+                            <button
+                                ref={moreTriggerRef}
+                                type="button"
+                                aria-label={t('More')}
+                                onClick={openMenu}
+                                className="shrink-0 rounded-full p-1 text-slate-500 opacity-0 transition-opacity hover:bg-[#F3E1DC]/70 group-hover:opacity-100"
+                            >
+                                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" strokeWidth="1.5" stroke="currentColor" className="h-4 w-4">
+                                    <path strokeLinecap="round" strokeLinejoin="round" d="M6.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM12.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0zM18.75 12a.75.75 0 11-1.5 0 .75.75 0 011.5 0z" />
+                                </svg>
+                            </button>
                         </>
                     )}
                     {showPicker && anchorRect && (
@@ -187,18 +206,25 @@ export default function MessageBubble({ message, isOwn, statusLabel, seenByUser,
                         <MessageActionsMenu
                             align={isOwn ? 'right' : 'left'}
                             anchorRect={menuAnchorRect}
-                            items={[{ label: t('Edit'), onClick: startEdit }]}
+                            items={[
+                                { label: message.pinned_at ? t('Unpin') : t('Pin'), onClick: () => onPin(message.id) },
+                                ...(isOwn ? [
+                                    { label: t('Edit'), onClick: startEdit },
+                                    { label: t('Unsend'), onClick: () => onUnsend(message), destructive: true },
+                                ] : []),
+                            ]}
                             onClose={() => setShowMenu(false)}
                         />
                     )}
                 </div>
+                )}
                 {isEditing && (
                     <p className="mt-1 px-1 text-[11px] text-slate-500">
                         {t('Press Enter to save')} · {t('Esc to cancel')}
                     </p>
                 )}
 
-                {reactions.length > 0 && (
+                {reactions.length > 0 && !isUnsent && (
                     <div className={`mt-1 flex flex-wrap gap-1 ${isOwn ? 'justify-end' : 'justify-start'}`}>
                         {reactions.map((r) => (
                             <button
@@ -217,6 +243,12 @@ export default function MessageBubble({ message, isOwn, statusLabel, seenByUser,
                 )}
 
                 <span className="mt-1 flex items-center gap-1 px-1 text-[11px] text-slate-500">
+                    {message.pinned_at && (
+                        <span className="flex items-center gap-0.5 font-semibold text-amber-700">
+                            <PinIcon className="h-3 w-3" />
+                            {t('Pinned')} ·
+                        </span>
+                    )}
                     <span>
                         {formatTime(message.created_at)}
                         {message.edited_at ? ` · ${t('Edited')}` : ''}
@@ -231,6 +263,17 @@ export default function MessageBubble({ message, isOwn, statusLabel, seenByUser,
                         >
                             <Avatar user={seenByUser} className="h-3.5 w-3.5 text-[6px]" />
                         </motion.div>
+                    )}
+                    {seenByUsers.length > 0 && (
+                        <span className="flex items-center gap-1" title={seenByUsers.map((u) => u.name).join(', ')}>
+                            <span>· {t('Seen by')}</span>
+                            <span className="flex -space-x-1">
+                                {seenByUsers.slice(0, 5).map((u) => (
+                                    <Avatar key={u.id} user={u} className="h-3.5 w-3.5 text-[6px] ring-1 ring-white" />
+                                ))}
+                            </span>
+                            {seenByUsers.length > 5 && <span>+{seenByUsers.length - 5}</span>}
+                        </span>
                     )}
                 </span>
             </div>

@@ -40,6 +40,8 @@ class KitchenSlipQueue
 
             return PrinterJob::create([
                 'type' => 'kitchen_slip',
+                // Which printer's bridge takes it (PrinterRouting).
+                'printer' => PrinterRouting::printerFor($order) ?? PrinterRouting::RESTAURANT,
                 'order_id' => $order->id,
                 'payload' => [
                     ...KitchenSlipPayloadBuilder::build($order),

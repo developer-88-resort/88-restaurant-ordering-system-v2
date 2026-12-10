@@ -89,8 +89,9 @@ function MetricCard({ icon, label, value, detail, accent = 'brand' }) {
     );
 }
 
-export default function Index({ categories, showArchived, archivedCount }) {
+export default function Index({ categories, showArchived, archivedCount, cuisineOptions }) {
     const t = useTranslation();
+    const cuisineLabel = (value) => cuisineOptions?.find((option) => option.value === value)?.label;
 
     const totalItems = useMemo(() => categories.reduce((sum, c) => sum + (c.menu_items_count ?? 0), 0), [categories]);
     const activeCount = useMemo(() => categories.filter((c) => c.is_active).length, [categories]);
@@ -219,6 +220,7 @@ export default function Index({ categories, showArchived, archivedCount }) {
                                         <thead className="bg-slate-50">
                                             <tr>
                                                 <th className="px-6 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-[#8A7B9E]">{t('Name')}</th>
+                                                {cuisineOptions && <th className="px-6 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-[#8A7B9E]">{t('Cuisine')}</th>}
                                                 <th className="px-6 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-[#8A7B9E]">{t('Items')}</th>
                                                 <th className="px-6 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-[#8A7B9E]">{t('Sort Order')}</th>
                                                 <th className="px-6 py-3 text-left text-[11px] font-bold uppercase tracking-wider text-[#8A7B9E]">{t('Status')}</th>
@@ -229,6 +231,7 @@ export default function Index({ categories, showArchived, archivedCount }) {
                                             {categories.map((category) => (
                                                 <tr key={category.id} className="transition hover:bg-slate-50/70">
                                                     <td className="px-6 py-4 whitespace-nowrap text-sm font-bold text-[#0F172A]">{category.name}</td>
+                                                    {cuisineOptions && <td className="px-6 py-4 whitespace-nowrap text-sm text-[#64748B]">{cuisineLabel(category.cuisine)}</td>}
                                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-[#64748B]">{category.menu_items_count}</td>
                                                     <td className="px-6 py-4 whitespace-nowrap text-sm text-[#64748B]">{category.sort_order}</td>
                                                     <td className="px-6 py-4 whitespace-nowrap">
@@ -286,6 +289,7 @@ export default function Index({ categories, showArchived, archivedCount }) {
                                             <div>
                                                 <p className="font-bold text-[#0F172A]">{category.name}</p>
                                                 <p className="mt-1 text-xs text-[#64748B]">
+                                                    {cuisineOptions && <>{cuisineLabel(category.cuisine)} &middot; </>}
                                                     {category.menu_items_count} {t('items')} &middot; {t('Sort')} {category.sort_order}
                                                 </p>
                                             </div>

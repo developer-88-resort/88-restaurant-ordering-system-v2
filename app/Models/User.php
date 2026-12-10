@@ -127,14 +127,38 @@ class User extends Authenticatable
     }
 
     /**
+     * Only the accounts that work on this address: Massage and Minibar on
+     * the POS subdomain, the restaurant's on the main domain.
+     */
+    public function scopeForThisHost(Builder $query): Builder
+    {
+        if (! config('app.pos_host')) {
+            return $query;
+        }
+
+        $posDepartments = array_map(fn (Department $department) => $department->value, Department::posCases());
+
+        return \App\Support\CurrentDepartment::isPosHost()
+            ? $query->whereIn('department', $posDepartments)
+            : $query->where(fn (Builder $query) => $query->whereNull('department')->orWhereNotIn('department', $posDepartments));
+    }
+
+    /**
      * Managers who can approve with their PIN (an Admin always can; a
      * Superadmin has no PIN, so approves with email + password instead).
      */
     public function scopeApprovesWithPin(Builder $query): Builder
     {
+        $department = \App\Support\CurrentDepartment::orRestaurant();
+
+        // An Admin approves for their own POS only.
         return $query->where('is_active', true)
             ->whereIn('role', [UserRole::Superadmin->value, UserRole::Admin->value])
-            ->whereNotNull('pin_hash');
+            ->whereNotNull('pin_hash')
+            ->where(fn (Builder $query) => $query
+                ->where('role', UserRole::Superadmin->value)
+                ->orWhere('department', $department->value)
+                ->when($department === Department::Restaurant, fn (Builder $query) => $query->orWhereNull('department')));
     }
 
     public function sendPasswordResetNotification($token): void
@@ -223,7 +247,8 @@ class User extends Authenticatable
      */
     public function homeRouteName(): string
     {
-        return $this->worksIn(Department::Restaurant) ? 'superadmin.dashboard' : 'massage.dashboard';
+        // Massage keeps its own Overview (the Massage POS's own pages).
+        return \App\Support\CurrentDepartment::get() === Department::Massage ? 'massage.dashboard' : 'superadmin.dashboard';
     }
 
     /**
@@ -236,6 +261,28 @@ class User extends Authenticatable
             return true;
         }
 
-        return ($this->department ?? Department::Restaurant) === $department;
+        return $this->homeDepartment() === $department;
+    }
+
+    /**
+     * The POS this account belongs to (Restaurant when none is set).
+     */
+    public function homeDepartment(): Department
+    {
+        return $this->department ?? Department::Restaurant;
+    }
+
+    /**
+     * A restaurant account works on the main domain only, a Massage or
+     * Minibar account on the POS subdomain only; a Superadmin on both. With
+     * no POS subdomain configured, everyone stays on the one address.
+     */
+    public function mayUseHost(?\Illuminate\Http\Request $request = null): bool
+    {
+        if ($this->role === UserRole::Superadmin || ! config('app.pos_host')) {
+            return true;
+        }
+
+        return $this->homeDepartment()->isPos() === \App\Support\CurrentDepartment::isPosHost($request);
     }
 }

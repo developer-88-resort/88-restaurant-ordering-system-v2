@@ -22,10 +22,10 @@
 
                     <div>
                         <h2 class="text-2xl font-bold tracking-tight text-slate-900 sm:text-3xl">
-                            {{ __('Reports') }}
+                            {{ $posReport ? __(':department Reports', ['department' => $posReport->label()]) : __('Reports') }}
                         </h2>
                         <p class="mt-1.5 text-sm leading-6 text-slate-500">
-                            {{ __('Revenue, orders, and sales breakdowns for the property.') }}
+                            {{ $posReport ? __('Revenue, orders, and sales of the :department POS only.', ['department' => $posReport->label()]) : __('Revenue, orders, and sales breakdowns for the property.') }}
                         </p>
                     </div>
                 </div>
@@ -48,7 +48,9 @@
 
     {{-- Tabs — Weighed Lines is a separate (Inertia) page, not a client-side
          panel, since it's a real filtered/paginated table with its own
-         exports; this bar just makes the two read as one page. --}}
+         exports; this bar just makes the two read as one page. Weighing is
+         the restaurant's alone, so a POS's own Reports has no such tab. --}}
+    @unless ($posReport)
     <div class="mb-6 inline-flex rounded-xl border border-slate-200 bg-white p-1">
         <span class="rounded-lg bg-slate-800 px-4 py-2 text-sm font-semibold text-white">{{ __('Overview') }}</span>
         <a
@@ -59,6 +61,7 @@
             {{ __('Weighed Lines') }}
         </a>
     </div>
+    @endunless
 
     {{-- Date range filter --}}
     {{-- data-turbo="false": see the matching comment in
@@ -66,13 +69,34 @@
          this same shared x-date-range-filter component desync Alpine's
          x-for-cloned calendar cells ("wd is not defined"), so this form
          opts out of Turbo and does a full reload on every submit. --}}
-    <form method="GET" action="{{ route('superadmin.reports.index') }}" data-turbo="false" class="mb-6 rounded-2xl border border-slate-200 bg-white p-4">
-        <x-date-range-filter :modern="true"
-            :range="$range"
-            :selected-month="$selectedMonth"
-            :selected-date="$selectedDate"
-            :calendar-month="$calendarMonth"
-        />
+    <form method="GET" action="{{ route('superadmin.reports.index') }}" data-turbo="false" class="mb-6 flex flex-col gap-3 rounded-2xl border border-slate-200 bg-white p-4 lg:flex-row lg:items-start lg:justify-between">
+        <div class="min-w-0 flex-1">
+            <x-date-range-filter :modern="true"
+                :range="$range"
+                :selected-month="$selectedMonth"
+                :selected-date="$selectedDate"
+                :calendar-month="$calendarMonth"
+            />
+        </div>
+
+        {{-- Quick actions: every section of this page, one click away
+             (resources/js/lib/report-quick-jump.js builds the list). --}}
+        <div data-report-jump class="relative shrink-0">
+            <button type="button" data-report-jump-button aria-haspopup="true" aria-expanded="false"
+                    class="inline-flex min-h-11 w-full items-center justify-between gap-2 rounded-lg border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 shadow-sm transition hover:border-[#8A3330] hover:text-[#8A3330] lg:w-auto">
+                <span class="inline-flex items-center gap-2">
+                    <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="h-4 w-4" aria-hidden="true">
+                        <path stroke-linecap="round" stroke-linejoin="round" d="M3.75 6.75h16.5M3.75 12h16.5m-16.5 5.25H12" />
+                    </svg>
+                    {{ __('Jump to section') }}
+                </span>
+                <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="h-3.5 w-3.5 text-slate-400" aria-hidden="true">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M19.5 8.25l-7.5 7.5-7.5-7.5" />
+                </svg>
+            </button>
+            <div data-report-jump-menu role="menu"
+                 style="display:none;position:absolute;right:0;top:calc(100% + 6px);z-index:40;width:280px;max-height:60vh;overflow-y:auto;padding:4px;background:#fff;border:1px solid #E6DCCF;border-radius:12px;box-shadow:0 24px 50px -20px rgba(55,35,30,.45);"></div>
+        </div>
     </form>
 
     {{-- Stat cards --}}
@@ -164,6 +188,8 @@
     </div>
     </div>
 
+    {{-- Built from the ordering system's orders: the Massage Reports reads massage orders, so it has its own section below instead. --}}
+    @unless ($massageReport)
     {{-- Collected by payment method. Built from the payment entries, not
          the orders' totals: a split-settled order puts its cash half and
          its GCash half in different rows here, which is the whole point —
@@ -171,8 +197,8 @@
     <div data-report-section="collected" class="animate-fade-slide-up mb-6 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm [animation-delay:300ms]">
         <div class="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-4">
             <div>
-                <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ __('Collected by Payment Method (IHAWAN)') }}</span><x-report-refresh /></h3>
-                <p class="mt-0.5 text-xs text-slate-500">{{ __('IHAWAN = every table not tallied in its own section below, plus takeout orders (no table). See "Where it comes from" under the table.') }}</p>
+                <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ $posReport ? __('Collected by Payment Method (:main)', ['main' => $mainLabel]) : __('Collected by Payment Method (IHAWAN)') }}</span><x-report-refresh /></h3>
+                <p class="mt-0.5 text-xs text-slate-500">{{ $posReport ? __('Every :main order, its tables and takeout alike. See "Where it comes from" under the table.', ['main' => $mainLabel]) : __('IHAWAN = every table not tallied in its own section below, plus takeout orders (no table). See "Where it comes from" under the table.') }}</p>
                 <p class="mt-0.5 text-xs text-slate-500">{{ __('By the date the money was received. Voided payments excluded.') }}</p>
                 <p class="mt-0.5 text-xs text-slate-500">{{ __('Room, locker and kubo charges are not included here — see their own sections below.') }}</p>
                 @if ($separateSections->isNotEmpty())
@@ -271,7 +297,7 @@
                         </tbody>
                         <tfoot class="border-t-2 border-slate-200 bg-slate-50">
                             <tr>
-                                <td class="px-5 py-3 text-sm font-semibold uppercase tracking-[0.08em] text-slate-900">{{ __('IHAWAN') }}</td>
+                                <td class="px-5 py-3 text-sm font-semibold uppercase tracking-[0.08em] text-slate-900">{{ $mainLabel }}</td>
                                 <td class="px-5 py-3 text-center text-base font-semibold text-slate-700">&#8369;{{ number_format($mainAreaBreakdown['collected'], 2) }}</td>
                                 <td class="px-5 py-3 text-center text-sm font-bold text-amber-700">&#8369;{{ number_format($mainAreaBreakdown['charged'], 2) }}</td>
                                 <td class="px-5 py-3 text-center text-sm font-bold text-slate-700">&#8369;{{ number_format($mainAreaBreakdown['total'], 2) }}</td>
@@ -282,6 +308,7 @@
             @endif
         </div>
     </div>
+    @endunless
 
     {{-- Every room charge of the period — main tables, each separately
          tallied outlet and Massage — in one place: front desk posts them all
@@ -392,6 +419,8 @@
             @endif
         </div>
     @endforeach
+    {{-- Built from the ordering system's orders: the Massage Reports reads massage orders, so it has its own section below instead. --}}
+    @unless ($massageReport)
     {{-- Room charges, on their own. Not money in the drawer: each of these
          bills went onto a guest's room and is collected at the front desk,
          so they stay out of the Grand Total above and are counted here,
@@ -405,7 +434,7 @@
                     </svg>
                 </span>
                 <div>
-                    <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ __('Room Charges — Main tables (IHAWAN)') }}</span><x-report-refresh /></h3>
+                    <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ $posReport ? __('Room Charges — :main', ['main' => $mainLabel]) : __('Room Charges — Main tables (IHAWAN)') }}</span><x-report-refresh /></h3>
                     <p class="mt-0.5 text-xs text-slate-500">{{ __('Bills charged to a guest room, to be settled at the front desk.') }}</p>
                 </div>
             </div>
@@ -464,7 +493,7 @@
                         </svg>
                     </span>
                     <div>
-                        <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ \Illuminate\Support\Str::plural($spotMain['label']) }} — {{ __('Main tables (IHAWAN)') }}</span><x-report-refresh /></h3>
+                        <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ \Illuminate\Support\Str::plural($spotMain['label']) }} — {{ $posReport ? $mainLabel : __('Main tables (IHAWAN)') }}</span><x-report-refresh /></h3>
                         <p class="mt-0.5 text-xs text-slate-500">{{ __('Bills charged to a :spot, to be settled at the front desk.', ['spot' => mb_strtolower($spotMain['spotName'])]) }}</p>
                     </div>
                 </div>
@@ -490,6 +519,7 @@
             @endif
         </div>
     @endforeach
+    @endunless
     {{-- Korean resto tables (spaces named "Korean resto …"), on their own:
          every method plus room charge, none of it in the tables above, so
          the main Grand Total still tallies against the cashiers' count. --}}
@@ -570,7 +600,6 @@
                     'byRoom' => $separateSales['roomChargesByRoom'],
                     'legacy' => $separateSales['legacyRoomCharges'],
                     'legacyTotal' => $separateSales['legacyRoomChargesTotal'],
-                    'orderRoute' => $separateSales['orderRoute'] ?? 'orders.show',
                 ])
             @endif
 
@@ -596,6 +625,8 @@
         </div>
     @endforeach
 
+    {{-- Built from the ordering system's orders: the Massage Reports reads massage orders, so it has its own section below instead. --}}
+    @unless ($massageReport)
     {{-- Daily revenue chart --}}
     <div data-report-section="daily-revenue" class="animate-fade-slide-up mb-6 rounded-2xl border border-slate-200 bg-white p-5 shadow-sm [animation-delay:320ms] sm:p-6">
         <div class="flex items-center gap-2.5">
@@ -650,6 +681,10 @@
             </div>
         @endif
     </div>
+
+    @if ($cuisineSales)
+        @include('superadmin.reports.partials.cuisine-sales')
+    @endif
 
     {{-- Tax & discount summary — from persisted invoice snapshots, so this
          always matches what was actually shown on each invoice. --}}
@@ -718,11 +753,64 @@
                 <p class="text-xs font-medium text-slate-700">{{ __('Total Discounts') }}</p>
                 <p class="mt-1 text-lg font-semibold text-slate-700">₱{{ number_format($taxSummary['totalDiscounts'], 2) }}</p>
             </div>
+            {{-- Not a discount: the VAT that came off Senior / PWD / Diplomat food. --}}
+            <div class="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
+                <p class="text-xs font-medium text-slate-500">{{ __('SC/PWD VAT Exemption') }}</p>
+                <p class="mt-1 text-lg font-semibold tabular-nums text-slate-900">₱{{ number_format($taxSummary['vatExemptionAmount'], 2) }}</p>
+            </div>
+            {{-- Not a surcharge: the VAT added on top of event bills quoted VAT-exclusive. --}}
+            <div class="rounded-xl border border-amber-200 bg-amber-50 p-3.5">
+                <p class="text-xs font-medium text-amber-800">{{ __('Event VAT (VAT-exclusive)') }}</p>
+                <p class="mt-1 text-lg font-semibold tabular-nums text-amber-900">₱{{ number_format($taxSummary['eventVatAmount'], 2) }}</p>
+                <p class="text-[11px] text-amber-700">{{ trans_choice(':count event bill|:count event bills', $taxSummary['eventVatInvoices']->count(), ['count' => $taxSummary['eventVatInvoices']->count()]) }}</p>
+            </div>
             <div class="rounded-xl border border-slate-100 bg-slate-50 p-3.5">
                 <p class="text-xs font-medium text-slate-500">{{ __('Voided Invoices') }}</p>
                 <p class="mt-1 text-lg font-semibold tabular-nums text-slate-900">{{ $taxSummary['voidedInvoices'] }}</p>
             </div>
         </div>
+
+        {{-- Event bills: quoted VAT-exclusive, VAT added on top. Separate from
+             the foreign card surcharge; the VAT is already in VAT above. --}}
+        @if ($taxSummary['eventVatInvoices']->isNotEmpty())
+            <p class="mt-6 text-[11px] font-bold uppercase tracking-[0.14em] text-amber-800">{{ __('Event VAT — VAT-exclusive pricing') }}</p>
+            <p class="mt-0.5 text-xs text-slate-500">{{ __('Event bills quoted without VAT: the bill, the VAT added on top, and what was paid. Not a surcharge — it is counted as VAT.') }}</p>
+            <div class="mt-2.5 overflow-x-auto rounded-xl border border-amber-100">
+                <table data-paginate="10" class="tabular-nums min-w-full divide-y divide-slate-100">
+                    <thead class="bg-amber-50/60">
+                        <tr>
+                            <th scope="col" class="px-4 py-2.5 text-left text-xs font-medium text-slate-500">{{ __('Order') }}</th>
+                            <th scope="col" class="px-4 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Area') }}</th>
+                            <th scope="col" class="px-4 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Bill (VAT-exclusive)') }}</th>
+                            <th scope="col" class="px-4 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('+ VAT') }}</th>
+                            <th scope="col" class="px-4 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Total paid') }}</th>
+                        </tr>
+                    </thead>
+                    <tbody class="divide-y divide-slate-100">
+                        @foreach ($taxSummary['eventVatInvoices'] as $event)
+                            <tr class="transition hover:bg-slate-50">
+                                <td class="px-4 py-2.5 text-sm">
+                                    <span class="font-bold text-slate-900">{{ $event->order_number }}</span>
+                                    <span class="block text-[11px] text-slate-500">{{ $event->invoice_number }} · {{ $event->paid_at?->format('M j, g:i A') }}{{ $event->buyer_name ? ' · '.$event->buyer_name : '' }}</span>
+                                </td>
+                                <td class="px-4 py-2.5 text-center text-sm text-slate-600">{{ $event->area_name }}</td>
+                                <td class="px-4 py-2.5 text-center text-sm text-slate-600">₱{{ number_format($event->bill, 2) }}</td>
+                                <td class="px-4 py-2.5 text-center text-sm text-amber-800">+₱{{ number_format($event->vat_added, 2) }}</td>
+                                <td class="px-4 py-2.5 text-center text-sm font-bold text-slate-900">₱{{ number_format($event->total, 2) }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                    <tfoot class="border-t-2 border-slate-200 bg-slate-50">
+                        <tr>
+                            <td class="px-4 py-2.5 text-sm font-semibold text-slate-900" colspan="2">{{ __('Total') }}</td>
+                            <td class="px-4 py-2.5 text-center text-sm font-bold text-slate-600">₱{{ number_format($taxSummary['eventVatInvoices']->sum('bill'), 2) }}</td>
+                            <td class="px-4 py-2.5 text-center text-sm font-bold text-amber-800">+₱{{ number_format($taxSummary['eventVatAmount'], 2) }}</td>
+                            <td class="px-4 py-2.5 text-center text-sm font-bold text-slate-900">₱{{ number_format($taxSummary['eventVatInvoices']->sum('total'), 2) }}</td>
+                        </tr>
+                    </tfoot>
+                </table>
+            </div>
+        @endif
 
         {{-- Every discount that actually reached an invoice, by rule. Read
              from the same frozen lines the receipt prints, so nothing can
@@ -757,7 +845,10 @@
         @endif
     </div>
 
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-3">
+    {{-- The restaurant's Sales by Cuisine lists every dish, most sold first,
+         so Best-Selling Items is only on a POS's (Minibar / Cosmetics) report. --}}
+    <div class="grid grid-cols-1 gap-4 {{ $cuisineSales ? 'lg:grid-cols-2' : 'lg:grid-cols-3' }}">
+        @unless ($cuisineSales)
         {{-- Best sellers --}}
         <div data-report-section="best-sellers" class="animate-fade-slide-up overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm [animation-delay:400ms]">
             <div class="border-b border-slate-100 px-5 py-4">
@@ -803,6 +894,7 @@
                 </div>
             @endif
         </div>
+        @endunless
 
         {{-- Sales by category --}}
         <div data-report-section="category-sales" class="animate-fade-slide-up overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm [animation-delay:480ms]">
@@ -846,7 +938,7 @@
         <div data-report-section="area-sales" class="animate-fade-slide-up overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm [animation-delay:560ms]">
             <div class="border-b border-slate-100 px-5 py-4">
                 <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ __('Sales by Area') }}</span><x-report-refresh /></h3>
-                <p class="mt-0.5 text-xs text-slate-500">{{ __('Invoices issued in the period, after discounts — adds up to Net Collected. Massage is counted in its own section.') }}</p>
+                <p class="mt-0.5 text-xs text-slate-500">{{ __('Invoices issued in the period: Gross − discounts − SC/PWD VAT exemption + event VAT = Net Collected, the same figures as the receipts and the Tax & Discount cards.') }}</p>
             </div>
             @if ($areaSales->isEmpty())
                 <p class="px-6 py-8 text-center text-sm text-slate-500">{{ __('No area sales for this period.') }}</p>
@@ -859,6 +951,10 @@
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Orders') }}</th>
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Gross') }}</th>
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Less discounts') }}</th>
+                                <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Less SC/PWD VAT exemption') }}</th>
+                                @if ($areaSales->sum('event_vat') > 0)
+                                    <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-amber-800">{{ __('+ Event VAT') }}</th>
+                                @endif
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">{{ __('Net Collected') }}</th>
                                 <th scope="col" class="px-5 py-2.5 text-center text-xs font-medium text-slate-500">%</th>
                             </tr>
@@ -869,7 +965,11 @@
                                     <td class="px-5 py-3 text-sm font-bold text-slate-900">{{ $area->area_name }}</td>
                                     <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $area->order_count }}</td>
                                     <td class="px-5 py-3 text-center text-sm text-slate-600">₱{{ number_format($area->gross_sales, 2) }}</td>
-                                    <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $area->less > 0 ? '−₱'.number_format($area->less, 2) : '—' }}</td>
+                                    <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $area->discounts > 0 ? '−₱'.number_format($area->discounts, 2) : '—' }}</td>
+                                    <td class="px-5 py-3 text-center text-sm text-slate-600">{{ $area->vat_exemption > 0 ? '−₱'.number_format($area->vat_exemption, 2) : '—' }}</td>
+                                    @if ($areaSales->sum('event_vat') > 0)
+                                        <td class="px-5 py-3 text-center text-sm text-amber-800">{{ $area->event_vat > 0 ? '+₱'.number_format($area->event_vat, 2) : '—' }}</td>
+                                    @endif
                                     <td class="px-5 py-3 text-center text-sm font-bold text-slate-900">₱{{ number_format($area->total_revenue, 2) }}</td>
                                     <td class="px-5 py-3 text-center">
                                         <div class="flex items-center justify-center gap-2">
@@ -887,7 +987,11 @@
                                 <td class="px-5 py-3 text-sm font-semibold uppercase tracking-[0.08em] text-slate-900">{{ __('Total') }}</td>
                                 <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">{{ $areaSales->sum('order_count') }}</td>
                                 <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">₱{{ number_format($areaSales->sum('gross_sales'), 2) }}</td>
-                                <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">−₱{{ number_format($areaSales->sum('less'), 2) }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">−₱{{ number_format($areaSales->sum('discounts'), 2) }}</td>
+                                <td class="px-5 py-3 text-center text-sm font-bold text-slate-600">−₱{{ number_format($areaSales->sum('vat_exemption'), 2) }}</td>
+                                @if ($areaSales->sum('event_vat') > 0)
+                                    <td class="px-5 py-3 text-center text-sm font-bold text-amber-800">+₱{{ number_format($areaSales->sum('event_vat'), 2) }}</td>
+                                @endif
                                 <td class="px-5 py-3 text-center text-base font-semibold text-slate-700">₱{{ number_format($areaSales->sum('total_revenue'), 2) }}</td>
                                 <td></td>
                             </tr>
@@ -897,10 +1001,13 @@
             @endif
         </div>
     </div>
+    @endunless
 
     {{-- Weighed items — kg sold, revenue, and how far scale readings ran
          from the reference rate. Separate from Best-Selling Items since a
-         "top 8 by qty" ranking mixes weighed and piece-counted lines. --}}
+         "top 8 by qty" ranking mixes weighed and piece-counted lines.
+         Weighing is the restaurant's alone: not on a POS's own Reports. --}}
+    @unless ($posReport)
     <div data-report-section="weighed-items" class="animate-fade-slide-up mt-4 overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-sm [animation-delay:620ms]">
         <div class="border-b border-slate-100 px-5 py-4">
             <h3 class="flex items-center gap-1.5 text-sm font-bold text-slate-900"><span>{{ __('Weighed Items') }}</span><x-report-refresh /></h3>
@@ -950,4 +1057,5 @@
             </div>
         @endif
     </div>
+    @endunless
 </x-app-layout>

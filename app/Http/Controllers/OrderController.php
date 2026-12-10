@@ -1104,6 +1104,10 @@ class OrderController extends Controller
      */
     public function queueKitchenSlipPrint(Order $order): JsonResponse
     {
+        // Massage and Minibar print only once given a printer
+        // (config printing.pos_direct_print). Browser printing always stays.
+        abort_unless(\App\Services\Printing\PrinterRouting::allowsDirectPrint($order), 403, __('Direct Print is not set up for this POS.'));
+
         $job = KitchenSlipQueue::queue($order);
 
         return response()->json([

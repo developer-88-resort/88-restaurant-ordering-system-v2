@@ -70,13 +70,20 @@ class Navigation
                 continue;
             }
 
-            if (isset($item['department']) && ! $user->worksIn(Department::from($item['department']))) {
+            if (isset($item['department']) && CurrentDepartment::orRestaurant() !== Department::from($item['department'])) {
+                continue;
+            }
+
+            if (in_array(CurrentDepartment::orRestaurant()->value, $item['except_departments'] ?? [], true)) {
                 continue;
             }
 
             if (($item['members_only'] ?? false) && $user->role === UserRole::Superadmin) {
                 continue;
             }
+
+            // What this POS opens here instead (config 'overrides').
+            $item = array_replace($item, $item['overrides'][CurrentDepartment::orRestaurant()->value] ?? []);
 
             $resolved[] = [
                 'key' => $item['key'],

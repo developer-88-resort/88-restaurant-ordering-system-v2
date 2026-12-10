@@ -37,7 +37,7 @@ class PinLoginRequest extends FormRequest
     {
         // Only a name that is on the sign-in screen can be signed into this
         // way — never a Superadmin, a deactivated account, or one without a PIN.
-        $user = User::signsInWithPin()->find($this->integer('user_id'));
+        $user = User::signsInWithPin()->forThisHost()->find($this->integer('user_id'));
 
         if (! $user) {
             throw ValidationException::withMessages([

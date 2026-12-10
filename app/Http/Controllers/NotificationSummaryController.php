@@ -2,7 +2,6 @@
 
 namespace App\Http\Controllers;
 
-use App\Enums\Department;
 use App\Enums\OrderStatus;
 use App\Enums\UserRole;
 use App\Models\Message;
@@ -22,8 +21,12 @@ class NotificationSummaryController extends Controller
     public function __invoke(Request $request): JsonResponse
     {
         $user = $request->user();
-        $restaurant = in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true)
-            && $user->worksIn(Department::Restaurant);
+        // Every POS has its own orders and kitchen now; the counts are this
+        // one's (App\Support\CurrentDepartment).
+        $restaurant = in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true);
+        // Massage and Cosmetics have no Kitchen: no "ready to serve" count,
+        // nothing links there.
+        $hasKitchen = \App\Support\CurrentDepartment::orRestaurant()->hasKitchen();
 
         return response()->json([
             'user_id' => $user->id,
@@ -31,14 +34,14 @@ class NotificationSummaryController extends Controller
             'counts' => [
                 'chat' => Message::unreadCountForUser($user->id),
                 'orders' => $restaurant ? Order::where('status', OrderStatus::Pending)->count() : 0,
-                'kitchen' => $restaurant
+                'kitchen' => $restaurant && $hasKitchen
                     ? Order::where('status', OrderStatus::Ready)->whereNull('merged_into_order_id')->count()
                     : 0,
             ],
             'links' => [
                 'chat' => route('chat.index'),
                 'orders' => route('orders.index'),
-                'kitchen' => route('kitchen.index'),
+                'kitchen' => $hasKitchen ? route('kitchen.index') : route('orders.index'),
             ],
         ]);
     }

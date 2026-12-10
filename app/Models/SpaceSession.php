@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToDepartment;
 use App\Enums\OrderStatus;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -9,6 +10,8 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 
 class SpaceSession extends Model
 {
+    use BelongsToDepartment;
+
     protected $fillable = [
         'space_id',
         'category_id',
@@ -124,5 +127,10 @@ class SpaceSession extends Model
         ]);
 
         $this->guestSessions()->where('status', 'active')->update(['status' => 'closed']);
+    }
+
+    protected function departmentParent(): ?Model
+    {
+        return $this->space_id ? Space::withoutGlobalScope('department')->find($this->space_id) : null;
     }
 }

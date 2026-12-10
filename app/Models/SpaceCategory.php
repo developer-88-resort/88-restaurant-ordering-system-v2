@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Concerns\BelongsToDepartment;
 use App\Concerns\LogsAuditActivity;
 use App\Enums\SpaceStatus;
 use Illuminate\Database\Eloquent\Model;
@@ -11,6 +12,8 @@ use Illuminate\Support\Str;
 
 class SpaceCategory extends Model
 {
+    use BelongsToDepartment;
+
     use LogsAuditActivity;
 
     protected $fillable = [
@@ -96,5 +99,10 @@ class SpaceCategory extends Model
     protected function auditLabel(): string
     {
         return 'Space Category';
+    }
+
+    protected function departmentParent(): ?Model
+    {
+        return $this->area_id ? Area::withoutGlobalScope('department')->find($this->area_id) : null;
     }
 }

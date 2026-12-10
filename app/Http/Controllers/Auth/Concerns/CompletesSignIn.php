@@ -6,7 +6,10 @@ use App\Enums\Department;
 use App\Enums\UserRole;
 use App\Models\User;
 use App\Support\AvailableLocales;
+use App\Support\CurrentDepartment;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Throwable;
@@ -19,6 +22,20 @@ trait CompletesSignIn
 {
     protected function completeSignIn(Request $request): SymfonyResponse
     {
+        // A restaurant account on the POS sign-in page, or a Massage /
+        // Minibar one on the restaurant's: not signed in here.
+        if (! $request->user()->mayUseHost($request)) {
+            $department = $request->user()->homeDepartment();
+            Auth::guard('web')->logout();
+
+            throw ValidationException::withMessages([
+                $request->has('pin') ? 'pin' : 'email' => __('This account is for the :system. Sign in at :url', [
+                    'system' => $department->isPos() ? __(':department POS', ['department' => $department->label()]) : __('restaurant system'),
+                    'url' => CurrentDepartment::urlFor($department, '/login'),
+                ]),
+            ]);
+        }
+
         $request->session()->regenerate();
 
         // Carry the language chosen on the login page (before this user was
@@ -51,9 +68,11 @@ trait CompletesSignIn
     protected static function signedInHome(User $user): string
     {
         return match ($user->role) {
-            UserRole::Superadmin => route('superadmin.dashboard', absolute: false),
-            default => $user->department === Department::Services
-                ? route('massage.dashboard', absolute: false)
+            UserRole::Superadmin => route($user->homeRouteName(), absolute: false),
+            // The POS opens on its Overview; restaurant staff keep their
+            // account page.
+            default => $user->homeDepartment()->isPos()
+                ? route($user->homeRouteName(), absolute: false)
                 : route('profile.edit', absolute: false),
         };
     }
@@ -101,7 +120,7 @@ trait CompletesSignIn
             }
 
             if (is_string($middleware) && str_starts_with($middleware, 'department:')
-                && ! $user->worksIn(Department::from(substr($middleware, strlen('department:'))))) {
+                && (CurrentDepartment::isPosHost() || ! $user->worksIn(Department::from(substr($middleware, strlen('department:')))))) {
                 return false;
             }
         }

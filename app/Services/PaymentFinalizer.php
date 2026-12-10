@@ -7,6 +7,7 @@ use App\Enums\InvoiceSnapshotStatus;
 use App\Enums\OrderPaymentStatus;
 use App\Enums\PaymentMethod;
 use App\Enums\PaymentStatus;
+use App\Enums\TaxRegistrationType;
 use App\Models\Order;
 use App\Models\OrderInvoiceSnapshot;
 use App\Models\OrderItem;
@@ -71,11 +72,19 @@ class PaymentFinalizer
 
             $setting = Setting::current();
 
+            // Event pricing (a corporate event quoted VAT-exclusive, e.g. the
+            // Samsung booking): the bill's prices are the net, and 12% VAT is
+            // added on top — whatever the payment method. It is VAT, not a
+            // surcharge: it lands in VATable sales and VAT like any bill.
+            // Only for a VAT-registered business; a non-VAT one has no VAT.
+            $eventVat = filter_var($data['event_vat'] ?? false, FILTER_VALIDATE_BOOLEAN)
+                && $setting->tax_registration_type === TaxRegistrationType::Vat;
+
             $breakdown = InvoiceCalculator::computeWithDiscountLines([
                 'gross_sales' => (string) $order->total_amount,
                 'tax_registration_type' => $setting->tax_registration_type,
                 'tax_rate' => (string) $setting->tax_rate,
-                'prices_include_vat' => $setting->prices_include_vat,
+                'prices_include_vat' => $eventVat ? false : $setting->prices_include_vat,
                 'discount_lines' => $resolution['lines'],
                 'service_charge_enabled' => $setting->service_charge_enabled,
                 'service_charge_percent' => $setting->service_charge_percent,
@@ -116,7 +125,7 @@ class PaymentFinalizer
                 'branch_code' => $setting->branch_code,
                 'tax_registration_type' => $setting->tax_registration_type,
                 'tax_rate' => $setting->tax_rate,
-                'prices_include_vat' => $setting->prices_include_vat,
+                'prices_include_vat' => $eventVat ? false : $setting->prices_include_vat,
                 'invoice_title' => $setting->resolvedInvoiceTitle(),
                 'bir_permit_number' => $setting->bir_permit_number,
                 'atp_ocn_number' => $setting->atp_ocn_number,
@@ -130,6 +139,8 @@ class PaymentFinalizer
                 'zero_rated_sales' => $breakdown['zero_rated_sales'],
                 'vat_amount' => $breakdown['vat_amount'],
                 'vat_exemption_amount' => $breakdown['vat_exemption_amount'],
+                'event_vat' => $eventVat,
+                'event_vat_amount' => $eventVat ? self::eventVatAdded($breakdown) : '0.00',
                 'service_charge_enabled' => $setting->service_charge_enabled,
                 'service_charge_percent' => $setting->service_charge_percent,
                 'service_charge_amount' => $breakdown['service_charge_amount'],
@@ -214,8 +225,7 @@ class PaymentFinalizer
      * reference, and a terminal reference that was already recorded (here
      * or on any other order) is rejected as a duplicate.
      *
-     * Public so Massage checkout (MassageCheckout) applies the very same
-     * rules; nothing here depends on the order itself.
+     * Nothing here depends on the order itself.
      *
      * @param  array<int, array<string, mixed>>  $rawEntries
      * @return array<int, array<string, mixed>>
@@ -385,6 +395,22 @@ class PaymentFinalizer
         }
 
         return $entries;
+    }
+
+    /**
+     * What event pricing added to the bill: what is due beyond gross − discounts
+     * − VAT exemption (− service charge), so Sales by Area's "gross − less +
+     * event VAT" lands on the amount due to the centavo. With no discount it
+     * is simply 12% of the bill: ₱100,000 → ₱12,000.
+     *
+     * @param  array<string, mixed>  $breakdown
+     */
+    protected static function eventVatAdded(array $breakdown): string
+    {
+        $base = bcsub(bcsub($breakdown['gross_sales'], $breakdown['discount_amount'], 2), $breakdown['vat_exemption_amount'], 2);
+        $added = bcsub(bcsub($breakdown['total_amount_due'], $breakdown['service_charge_amount'], 2), $base, 2);
+
+        return bccomp($added, '0.00', 2) > 0 ? $added : '0.00';
     }
 
     /**

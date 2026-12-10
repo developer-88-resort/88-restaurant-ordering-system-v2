@@ -80,6 +80,9 @@ export function orderPayment(config) {
         // A breakfast order (App\Support\Breakfast): Others only, always for
         // the whole amount due — see init().
         complimentary: !!config.complimentary,
+        // Event pricing (PaymentFinalizer's event_vat): the bill's prices are
+        // VAT-exclusive, so 12% VAT is added on top, whatever pays it.
+        eventVat: !!config.eventVat,
 
         init() {
             if (!this.complimentary) return;
@@ -252,8 +255,10 @@ export function orderPayment(config) {
                 // the VAT portion that base never had to begin with. Both
                 // get their own display line so nothing is subtracted
                 // silently; the total itself is unchanged either way.
-                const net = this.isVat ? base / (1 + this.taxRate / 100) : base;
-                const vatExemption = this.isVat ? base - net : 0;
+                // Event pricing: the base already IS the net; the exemption is
+                // the VAT it would otherwise have had added.
+                const net = this.isVat && !this.vatOnTop ? base / (1 + this.taxRate / 100) : base;
+                const vatExemption = this.isVat ? (this.vatOnTop ? base * this.taxRate / 100 : base - net) : 0;
                 const pct = Number(sel.enteredValue ?? rule.value ?? 20);
                 let disc = net * pct / 100;
                 if (rule.maxDiscount !== null) disc = Math.min(disc, rule.maxDiscount);
@@ -279,6 +284,10 @@ export function orderPayment(config) {
                 });
             }
             let runningDue = Math.max(0, this.orderTotal - statutoryEligible);
+            // Event pricing: VAT goes on the rest of the bill before the other
+            // discounts come off it — InvoiceCalculator::splitTaxable, exclusive.
+            const eventVat = this.vatOnTop ? runningDue * this.taxRate / 100 : 0;
+            runningDue += eventVat;
             for (const { rule, sel, person } of this.discountRows.filter((row) => !row.rule.statutory && row.rule.mode === 'percent')) {
                 const explicitBase = this.eligibleBase(rule, person);
                 const base = Math.min(explicitBase ?? runningDue, runningDue);
@@ -318,7 +327,12 @@ export function orderPayment(config) {
             // discount leaves e.g. ₱1,935.7142857 here against ₱1,935.71 paid,
             // and that fraction of a centavo blocked Confirm Payment while the
             // screen showed "Remaining Balance ₱0.00".
-            return { lines, serviceCharge, totalDue: roundCentavos(Math.max(0, statutoryDue + runningDue + serviceCharge)) };
+            return { lines, serviceCharge, eventVat, totalDue: roundCentavos(Math.max(0, statutoryDue + runningDue + serviceCharge)) };
+        },
+
+        // Event pricing applies only where there is VAT to add.
+        get vatOnTop() {
+            return this.eventVat && this.isVat;
         },
 
         get estimatedTotalDue() {
@@ -528,6 +542,18 @@ export function orderPayment(config) {
 
         get foreignCardRows() {
             return this.payments.filter((row) => this.surchargeFor(row) > 0);
+        },
+
+        // Every foreign card surcharge together; not part of the bill, so
+        // Remaining Balance leaves it out.
+        get totalSurcharge() {
+            return roundCentavos(this.payments.reduce((sum, row) => sum + this.surchargeFor(row), 0));
+        },
+
+        // What the customer actually pays: the bill's payments plus any
+        // foreign card surcharge, as on the card machine slip.
+        get totalCharged() {
+            return roundCentavos(this.totalPaid + this.totalSurcharge);
         },
 
         cardBrandLabel(value) {

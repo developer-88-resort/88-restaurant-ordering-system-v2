@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Support\CurrentDepartment;
 use App\Enums\LineType;
 use App\Enums\OrderItemConfirmationStatus;
 use App\Enums\OrderSource;
@@ -157,7 +158,7 @@ class WeighStationController extends Controller
     public function checkVariance(Request $request): JsonResponse
     {
         $data = $request->validate([
-            'menu_item_id' => ['required', 'exists:menu_items,id'],
+            'menu_item_id' => ['required', CurrentDepartment::exists('menu_items')],
             'net_grams' => ['required', 'integer', 'min:0', 'max:200000'],
             'amount_charged' => ['nullable', 'numeric', 'min:0', 'max:1000000'],
         ]);

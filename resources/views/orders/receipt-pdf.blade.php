@@ -164,6 +164,9 @@
                 <tr class="discount-row"><td>{{ $invoice->discount_type->label() }} {{ __('Discount') }}</td><td class="right">-{{ number_format($invoice->discount_amount, 2) }}</td></tr>
             @endif
 
+            @if ($invoice->event_vat)
+                <tr><td class="label">{{ __('Event — VAT-exclusive, VAT added') }}</td><td class="right">+{{ number_format($invoice->event_vat_amount, 2) }}</td></tr>
+            @endif
             @if ($invoice->service_charge_enabled && $invoice->service_charge_amount > 0)
                 <tr><td class="label">{{ __('Service Charge (:pct%)', ['pct' => number_format($invoice->service_charge_percent, 0)]) }}</td><td class="right">{{ number_format($invoice->service_charge_amount, 2) }}</td></tr>
             @endif
@@ -237,6 +240,11 @@
             @if ($paymentEntries->isNotEmpty())
                 @foreach ($paymentEntries as $payment)
                     <tr><td class="label">{{ __('Payment') }} &mdash; {{ $payment->displayLabel() }}</td><td class="right">{{ number_format($payment->amount, 2) }}</td></tr>
+                    @if ((float) $payment->surcharge_amount > 0)
+                        {{-- A foreign card: the surcharge on top, so the receipt matches the card slip. --}}
+                        <tr><td class="muted" style="padding-left: 10px;">{{ __('Foreign card surcharge') }} ({{ rtrim(rtrim((string) $payment->surcharge_percent, '0'), '.') }}%)</td><td class="right muted">{{ number_format($payment->surcharge_amount, 2) }}</td></tr>
+                        <tr><td class="label" style="padding-left: 10px;">{{ __('Total charged on card') }}</td><td class="right">{{ number_format((float) $payment->amount + (float) $payment->surcharge_amount, 2) }}</td></tr>
+                    @endif
                     @if ($payment->terminal_reference)
                         <tr><td class="muted" style="padding-left: 10px;">{{ __('Terminal Reference') }}</td><td class="right muted">{{ $payment->terminal_reference }}</td></tr>
                     @endif

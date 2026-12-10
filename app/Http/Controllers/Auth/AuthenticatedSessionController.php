@@ -28,7 +28,7 @@ class AuthenticatedSessionController extends Controller
         return Inertia::render('Auth/Login', [
             'canResetPassword' => Route::has('password.request'),
             'status' => session('status'),
-            'pinUsers' => User::signsInWithPin()
+            'pinUsers' => User::signsInWithPin()->forThisHost()
                 ->orderBy('name')
                 ->get()
                 ->map(fn (User $user) => [
@@ -36,10 +36,12 @@ class AuthenticatedSessionController extends Controller
                     'name' => $user->name,
                     'initials' => $user->initials(),
                     'avatar_url' => $user->avatarUrl(),
+                    'role' => $user->role->value,
                     'role_label' => $user->role->label(),
                 ])
                 ->values(),
             'pinLength' => ['min' => Pin::MIN_LENGTH, 'max' => Pin::MAX_LENGTH],
+            'posSystem' => \App\Support\CurrentDepartment::isPosHost(),
         ]);
     }
 

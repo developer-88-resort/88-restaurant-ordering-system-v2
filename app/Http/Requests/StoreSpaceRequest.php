@@ -2,6 +2,7 @@
 
 namespace App\Http\Requests;
 
+use App\Support\CurrentDepartment;
 use App\Models\SpaceCategory;
 use App\Support\SpaceNaming;
 use Closure;
@@ -20,7 +21,7 @@ class StoreSpaceRequest extends FormRequest
     public function rules(): array
     {
         return [
-            'category_id' => ['required', 'exists:space_categories,id'],
+            'category_id' => ['required', CurrentDepartment::exists('space_categories')],
             'name' => ['required', 'string', 'max:100', $this->followsCategoryNaming(...)],
             'capacity' => ['nullable', 'integer', 'min:1'],
         ];

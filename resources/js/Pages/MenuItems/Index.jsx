@@ -758,7 +758,9 @@ export default function Index({
     auth,
 }) {
     const t = useTranslation();
-    const { csrf_token: csrfToken } = usePage().props;
+    const { csrf_token: csrfToken, department } = usePage().props;
+    // Cosmetics sells products, not a menu: same page, its own name.
+    const pageTitle = department?.value === 'cosmetics' ? t('Products') : t('Menu Management');
     const canManageMenu = ['superadmin', 'admin'].includes(auth?.user?.role);
 
     const [search, setSearch] = useState(filters.q ?? '');
@@ -1002,7 +1004,7 @@ export default function Index({
 
     return (
         <AuthenticatedLayout>
-            <Head title={t('Menu Management')} />
+            <Head title={pageTitle} />
 
             <ToastStack toasts={toasts} onDismiss={dismissToast} />
 
@@ -1028,7 +1030,7 @@ export default function Index({
                                     </div>
 
                                     <h1 className="mt-2 text-2xl font-semibold tracking-[-0.035em] text-slate-900 sm:text-3xl">
-                                        {t('Menu Management')}
+                                        {pageTitle}
                                     </h1>
                                     <p className="mt-2 max-w-xl text-sm leading-6 text-slate-600 sm:text-[15px]">
                                         {t('Manage pricing, availability, variants and presentation from one organized catalog.')}

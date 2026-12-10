@@ -264,8 +264,11 @@
                 <div class="mt-3 rounded-xl bg-slate-50 border border-slate-100 px-4 py-4 text-sm space-y-1">
                     <div class="flex justify-between gap-3 tabular-nums">
                         <span class="text-gray-500">{{ __('Total Paid') }}</span>
-                        <span class="text-gray-900" x-text="'₱' + totalPaid.toFixed(2)"></span>
+                        <span class="text-gray-900" x-text="'₱' + totalCharged.toFixed(2)"></span>
                     </div>
+                    {{-- A foreign card's surcharge is paid on top of the bill: in Total Paid, not in the balance. --}}
+                    <p class="-mt-0.5 text-right text-[11px] text-amber-700 tabular-nums" x-show="totalSurcharge > 0" x-cloak
+                       x-text="'{{ __('includes') }} ₱' + totalSurcharge.toFixed(2) + ' {{ __('foreign card surcharge') }}'"></p>
                     <div class="flex justify-between gap-3 tabular-nums font-semibold" :class="remainingBalance < 0.005 ? 'text-green-700' : 'text-red-600'">
                         <span>{{ __('Remaining Balance') }}</span>
                         <span x-text="'₱' + remainingBalance.toFixed(2)"></span>

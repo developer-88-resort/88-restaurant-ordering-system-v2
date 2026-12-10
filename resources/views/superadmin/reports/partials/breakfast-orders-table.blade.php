@@ -22,7 +22,7 @@
             @foreach ($orders as $row)
                 <tr class="align-top transition hover:bg-slate-50">
                     <td class="whitespace-nowrap px-5 py-3">
-                        <a href="{{ route('orders.show', $row->order) }}" class="text-sm font-bold text-slate-700 hover:underline">{{ $row->number }}</a>
+                        <a href="{{ $row->order->showUrl() }}" class="text-sm font-bold text-slate-700 hover:underline">{{ $row->number }}</a>
                         <p class="text-xs text-slate-500">{{ $row->location }}</p>
                         <p class="text-[11px] text-slate-400">{{ $row->paidAt?->format('M j, g:i A') }}</p>
                     </td>

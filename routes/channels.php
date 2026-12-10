@@ -1,17 +1,26 @@
 <?php
 
+use App\Enums\Department;
 use App\Enums\UserRole;
 use App\Models\Conversation;
 use Illuminate\Support\Facades\Broadcast;
 
-Broadcast::channel('kitchen', function ($user) {
-    return in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true);
+// One per POS ("kitchen.minibar"): only that POS's own accounts listen.
+Broadcast::channel('kitchen.{department}', function ($user, string $department) {
+    $department = Department::tryFrom($department);
+
+    return $department && in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true)
+        && $user->worksIn($department);
 });
 
 // Order Management's live channel — the cashier side's counterpart to
 // 'kitchen', same operational audience.
-Broadcast::channel('orders', function ($user) {
-    return in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true);
+// One per POS ("orders.minibar"): only that POS's own accounts listen.
+Broadcast::channel('orders.{department}', function ($user, string $department) {
+    $department = Department::tryFrom($department);
+
+    return $department && in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true)
+        && $user->worksIn($department);
 });
 
 Broadcast::channel('audit-logs', function ($user) {
@@ -26,16 +35,28 @@ Broadcast::channel('user-presence', function ($user) {
     return in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true);
 });
 
-Broadcast::channel('spaces', function ($user) {
-    return in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true);
+// One per POS ("spaces.minibar"): only that POS's own accounts listen.
+Broadcast::channel('spaces.{department}', function ($user, string $department) {
+    $department = Department::tryFrom($department);
+
+    return $department && in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true)
+        && $user->worksIn($department);
 });
 
-Broadcast::channel('staff-alerts', function ($user) {
-    return in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true);
+// One per POS ("staff-alerts.minibar"): only that POS's own accounts listen.
+Broadcast::channel('staff-alerts.{department}', function ($user, string $department) {
+    $department = Department::tryFrom($department);
+
+    return $department && in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true)
+        && $user->worksIn($department);
 });
 
-Broadcast::channel('dashboard-stats', function ($user) {
-    return in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true);
+// One per POS ("dashboard-stats.minibar"): only that POS's own accounts listen.
+Broadcast::channel('dashboard-stats.{department}', function ($user, string $department) {
+    $department = Department::tryFrom($department);
+
+    return $department && in_array($user->role, [UserRole::Superadmin, UserRole::Admin, UserRole::Staff], true)
+        && $user->worksIn($department);
 });
 
 Broadcast::channel('chat.conversation.{conversation}', function ($user, Conversation $conversation) {
